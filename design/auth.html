@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en" class="no-js" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in — WhatsApp MCP</title>
+<script>(function(){try{var t=localStorage.getItem("wamcp-theme");if(!t)t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  body { min-height: 100vh; }
+  .auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 100vh; }
+  .auth.consent-mode { grid-template-columns: minmax(0, 1fr); }
+  .auth.consent-mode .aside { display: none; }
+
+  .aside {
+    position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 40px;
+    padding: clamp(28px, 4vw, 48px); border-right: 1px solid var(--line);
+    background:
+      radial-gradient(520px 320px at 20% 110%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
+      var(--bg-elev);
+  }
+  .aside::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+    background-image: radial-gradient(color-mix(in srgb, var(--text) 12%, transparent) 1px, transparent 1px); background-size: 22px 22px;
+    -webkit-mask-image: linear-gradient(180deg, transparent, #000 40%, transparent); mask-image: linear-gradient(180deg, transparent, #000 40%, transparent);
+  }
+  .aside > * { position: relative; z-index: 1; }
+  .aside h2 { font-size: clamp(30px, 3.4vw, 42px); letter-spacing: -0.038em; line-height: 1.04; max-width: 460px; }
+  .aside h2 span { color: var(--accent); }
+  .aside .points { list-style: none; padding: 0; margin: 24px 0 0; display: grid; gap: 12px; color: var(--text-2); font-size: 15px; }
+  .aside .points li { display: grid; grid-template-columns: 18px 1fr; gap: 12px; }
+  .aside .points .ticks { margin-top: 7px; }
+  .thread { display: grid; gap: 8px; max-width: 420px; }
+  .msg { padding: 10px 13px; border-radius: 14px 14px 14px 4px; background: var(--surface); border: 1px solid var(--line-strong); font-size: 14px; width: fit-content; max-width: 88%; box-shadow: var(--shadow-sm); }
+  .msg.me { justify-self: end; border-radius: 14px 14px 4px 14px; background: var(--accent-soft); border-color: var(--accent-line); }
+  .msg .t { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-size: 11px; color: var(--text-3); vertical-align: -1px; }
+  .msg .t .ticks { width: 14px; height: 10px; color: var(--read); }
+  .msg code { font-size: 12px; }
+  .aside .fine { font-size: 12.5px; color: var(--text-3); }
+
+  .panel-wrap { display: flex; flex-direction: column; min-width: 0; }
+  .auth-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px clamp(20px, 4vw, 40px); }
+  .auth-top .brand { visibility: hidden; }
+  .auth.consent-mode .auth-top .brand, .auth-top .brand.show { visibility: visible; }
+  .auth-top .right { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-2); }
+  .auth-top .right a { color: var(--text); font-weight: 560; }
+  .center { flex: 1; display: grid; place-items: center; padding: 12px clamp(20px, 4vw, 40px) 96px; }
+  .form-card { width: 100%; max-width: 400px; }
+  .form-card h1 { font-size: 28px; letter-spacing: -0.03em; }
+  .form-card .sub { margin-top: 8px; color: var(--text-2); font-size: 15px; }
+  .social { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 28px; }
+  .social .btn { --btn-h: 44px; }
+  .divider { display: flex; align-items: center; gap: 12px; margin: 22px 0; color: var(--text-3); font: 500 13px/1 var(--font-sans); }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  form { display: grid; gap: 16px; }
+  .pw { position: relative; }
+  .pw .input { padding-right: 70px; }
+  .pw button { position: absolute; right: 6px; top: 6px; height: 30px; padding: 0 10px; border-radius: 7px; border: 0; background: var(--surface-2); color: var(--text-2); font-size: 12.5px; font-weight: 540; }
+  .pw button:focus-visible { outline: none; box-shadow: var(--ring); }
+  .row-between { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .row-between a { font-size: 13px; color: var(--text-2); }
+  .meter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 2px; }
+  .meter i { height: 4px; border-radius: 4px; background: var(--surface-3); transition: background-color .2s; }
+  .meter[data-score="1"] i:nth-child(-n+1) { background: var(--danger); }
+  .meter[data-score="2"] i:nth-child(-n+2) { background: var(--warn); }
+  .meter[data-score="3"] i:nth-child(-n+3) { background: var(--accent); }
+  .meter[data-score="4"] i { background: var(--accent); }
+  .switch-line { margin-top: 22px; text-align: center; font-size: 14px; color: var(--text-2); }
+  .switch-line a { color: var(--text); font-weight: 560; }
+  .legal { margin-top: 18px; font-size: 12.5px; color: var(--text-3); text-align: center; }
+  .legal a { color: var(--text-2); }
+  .form-msg { font-size: 13.5px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--text); }
+  .form-msg[hidden] { display: none; }
+  .magic { display: inline-flex; align-items: center; gap: 6px; justify-self: center; background: none; border: 0; color: var(--text-2); font-size: 13.5px; text-decoration: underline; text-underline-offset: 3px; }
+  .magic:hover { color: var(--text); }
+
+  /* Consent */
+  .consent { width: 100%; max-width: 480px; padding: 28px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-lg); }
+  .consent-logos { display: flex; align-items: center; justify-content: center; gap: 14px; }
+  .app-chip { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; font: 700 18px/1 var(--font-mono); background: #d97757; color: #fff; box-shadow: var(--shadow-sm); }
+  .consent-logos .brand-mark { width: 52px; height: 52px; }
+  .dots { display: flex; gap: 4px; }
+  .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--text-3); }
+  @media (prefers-reduced-motion: no-preference) { .dots i { animation: dot 1.4s var(--ease) infinite; } .dots i:nth-child(2) { animation-delay: .2s; } .dots i:nth-child(3) { animation-delay: .4s; } }
+  @keyframes dot { 0%, 100% { opacity: .3; } 50% { opacity: 1; background: var(--accent); } }
+  .consent h1 { margin-top: 22px; font-size: 22px; letter-spacing: -0.025em; text-align: center; line-height: 1.3; }
+  .consent .acct-line { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; font-size: 13.5px; color: var(--text-2); flex-wrap: wrap; }
+  .consent .acct-line a { color: var(--text-2); }
+  .mini-av { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; background: #e3c98f; color: #2a1f08; font: 700 9px/1 var(--font-sans); }
+  .scope-list { list-style: none; margin: 22px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .scope-list li + li { border-top: 1px solid var(--line); }
+  .scope-list label { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 12px; padding: 14px 16px; cursor: pointer; align-items: start; }
+  .scope-list input { width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--accent); }
+  .scope-list input:disabled { cursor: not-allowed; }
+  .scope-list b { display: block; font-size: 14.5px; font-weight: 600; color: var(--text); }
+  .scope-list small { display: block; margin-top: 3px; font-size: 13px; color: var(--text-2); line-height: 1.45; }
+  .scope-list code { font-size: 11.5px; }
+  .client-info { margin-top: 16px; display: grid; gap: 0; border-radius: 12px; background: var(--bg-elev); border: 1px solid var(--line); font-size: 13px; }
+  .client-info div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 9px 14px; }
+  .client-info div + div { border-top: 1px solid var(--line); }
+  .client-info dt { color: var(--text-3); }
+  .client-info dd { margin: 0; color: var(--text); font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+  .client-info .verified { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-family: var(--font-sans); }
+  .consent .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+  .consent .acts .btn { --btn-h: 44px; }
+  .consent .fine { margin-top: 14px; font-size: 12.5px; color: var(--text-3); text-align: center; }
+  .consent .fine a { color: var(--text-2); }
+  .view-switch { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 20; display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow); }
+  .view-switch span { align-self: center; padding: 0 8px 0 6px; }
+  .view-switch a { height: 30px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 8px; color: var(--text-2); text-decoration: none; font-size: 13px; font-weight: 540; white-space: nowrap; }
+  .view-switch a[aria-current="true"] { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+
+  [data-view][hidden] { display: none !important; }
+  @media (max-width: 900px) {
+    .auth { grid-template-columns: minmax(0, 1fr); }
+    .aside { display: none; }
+    .auth-top .brand { visibility: visible; }
+  }
+  @media (max-width: 480px) {
+    .social { grid-template-columns: minmax(0, 1fr); }
+    .consent { padding: 22px 18px; border-radius: 16px; }
+    .client-info div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .view-switch span { display: none; }
+    .center { padding-bottom: 80px; }
+    .auth-top .right .hide-xs { display: none; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#auth-main">Skip to content</a>
+<div id="live-region" class="sr-only" aria-live="polite"></div>
+
+<div class="auth" id="auth">
+  <aside class="aside" aria-label="About">
+    <a class="brand" href="landing.html" aria-label="WhatsApp MCP home">
+      <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true"><path class="mark-bg" d="M9 3h10a6 6 0 0 1 6 6v6a6 6 0 0 1-6 6h-8.5l-4.7 3.6c-.6.4-1.3 0-1.3-.7v-3.6A6 6 0 0 1 3 15V9a6 6 0 0 1 6-6z"/><path class="mark-tick" d="M8 12.4l2.4 2.4 4.6-5M13.6 14.4l.4.4 4.6-5" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="brand-name" data-brand="name">WhatsApp MCP</span>
+    </a>
+    <div>
+      <h2>Connect your WhatsApp to <span>any AI.</span></h2>
+      <ul class="points">
+        <li><svg class="ticks" viewBox="0 0 18 12" aria-hidden="true"><path d="M1.5 6.5l3 3 6-7"/><path d="M8.2 8.6l1 1 6-7"/></svg><span>Link once by QR. Your phone stays the primary device.</span></li>
+        <li><svg class="ticks" viewBox="0 0 18 12" aria-hidden="true"><path d="M1.5 6.5l3 3 6-7"/><path d="M8.2 8.6l1 1 6-7"/></svg><span>Works in Claude, Codex, OpenCode, Capy, and any MCP client.</span></li>
+        <li><svg class="ticks" viewBox="0 0 18 12" aria-hidden="true"><path d="M1.5 6.5l3 3 6-7"/><path d="M8.2 8.6l1 1 6-7"/></svg><span>Read-only until you turn sending on.</span></li>
+      </ul>
+    </div>
+    <div class="thread" aria-hidden="true">
+      <span class="msg me">Find the wifi password from the Airbnb host.</span>
+      <span class="msg">It's <code>Lisbon-2026!</code>, from Ana on Mar 3.<span class="t">21:04 <svg class="ticks" viewBox="0 0 18 12"><path d="M1.5 6.5l3 3 6-7"/><path d="M8.2 8.6l1 1 6-7"/></svg></span></span>
+    </div>
+    <p class="fine">Unofficial; not affiliated with WhatsApp or Meta. <a href="docs.html#limitations" style="color:inherit">Read the limitations</a>.</p>
+  </aside>
+
+  <div class="panel-wrap">
+    <header class="auth-top">
+      <a class="brand" href="landing.html" aria-label="WhatsApp MCP home">
+        <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true"><path class="mark-bg" d="M9 3h10a6 6 0 0 1 6 6v6a6 6 0 0 1-6 6h-8.5l-4.7 3.6c-.6.4-1.3 0-1.3-.7v-3.6A6 6 0 0 1 3 15V9a6 6 0 0 1 6-6z"/><path class="mark-tick" d="M8 12.4l2.4 2.4 4.6-5M13.6 14.4l.4.4 4.6-5" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="brand-name" data-brand="name">WhatsApp MCP</span>
+      </a>
+      <div class="right">
+        <span data-view-show="sign-in" class="hide-xs">New here?</span><a data-view-show="sign-in" href="#sign-up">Create account</a>
+        <span data-view-show="sign-up" class="hide-xs" hidden>Have an account?</span><a data-view-show="sign-up" href="#sign-in" hidden>Sign in</a>
+        <a data-view-show="reset" href="#sign-in" hidden>Back to sign in</a>
+        <button class="icon-btn theme-toggle" type="button" aria-label="Switch theme">
+          <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" stroke-linejoin="round"/></svg>
+          <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="center" id="auth-main">
+      <!-- SIGN IN -->
+      <section class="form-card" id="sign-in" data-view="sign-in" aria-labelledby="si-h">
+        <h1 id="si-h">Welcome back</h1>
+        <p class="sub">Sign in to manage your WhatsApp link and connected clients.</p>
+        <div class="social">
+          <button class="btn btn-secondary" type="button"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .5a7.5 7.5 0 0 0-2.4 14.6c.4.1.5-.2.5-.4v-1.3c-2.1.5-2.5-1-2.5-1-.4-.9-.9-1.1-.9-1.1-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.2 1.8.8 2.3.6.1-.5.3-.8.5-1-1.7-.2-3.4-.8-3.4-3.7 0-.8.3-1.5.8-2-.1-.2-.3-1 .1-2 0 0 .6-.2 2.1.8a7 7 0 0 1 3.8 0c1.4-1 2.1-.8 2.1-.8.4 1 .2 1.8.1 2 .5.5.8 1.2.8 2 0 2.9-1.8 3.5-3.4 3.7.3.2.5.7.5 1.4v2.1c0 .2.1.5.5.4A7.5 7.5 0 0 0 8 .5z"/></svg>GitHub</button>
+          <button class="btn btn-secondary" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="#4285F4" d="M15.5 8.2c0-.6 0-1.1-.1-1.6H8v3h4.2a3.6 3.6 0 0 1-1.6 2.4v2h2.6c1.5-1.4 2.3-3.4 2.3-5.8z"/><path fill="#34A853" d="M8 16c2.2 0 4-.7 5.3-2l-2.6-2c-.7.5-1.6.8-2.7.8-2.1 0-3.9-1.4-4.5-3.3H.8v2.1A8 8 0 0 0 8 16z"/><path fill="#FBBC05" d="M3.5 9.5a4.8 4.8 0 0 1 0-3V4.4H.8a8 8 0 0 0 0 7.2z"/><path fill="#EA4335" d="M8 3.2c1.2 0 2.3.4 3.1 1.2l2.3-2.3A8 8 0 0 0 .8 4.4l2.7 2.1C4.1 4.6 5.9 3.2 8 3.2z"/></svg>Google</button>
+        </div>
+        <div class="divider">or with email</div>
+        <form data-proto>
+          <div class="field"><label for="si-email">Email</label><input class="input" id="si-email" type="email" autocomplete="email" placeholder="you@example.com" required></div>
+          <div class="field">
+            <div class="row-between"><label for="si-pw">Password</label><a href="#reset">Forgot password?</a></div>
+            <div class="pw"><input class="input" id="si-pw" type="password" autocomplete="current-password" required><button type="button" data-reveal="si-pw" aria-pressed="false">Show</button></div>
+          </div>
+          <p class="form-msg" role="status" hidden></p>
+          <button class="btn btn-primary btn-lg btn-block" type="submit">Sign in</button>
+          <button class="magic" type="button">Email me a sign-in link instead</button>
+        </form>
+        <p class="switch-line">Don't have an account? <a href="#sign-up">Create one</a></p>
+      </section>
+
+      <!-- SIGN UP -->
+      <section class="form-card" id="sign-up" data-view="sign-up" aria-labelledby="su-h" hidden>
+        <h1 id="su-h">Create your account</h1>
+        <p class="sub">Then link WhatsApp and connect your first client. About two minutes.</p>
+        <div class="social">
+          <button class="btn btn-secondary" type="button"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .5a7.5 7.5 0 0 0-2.4 14.6c.4.1.5-.2.5-.4v-1.3c-2.1.5-2.5-1-2.5-1-.4-.9-.9-1.1-.9-1.1-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.2 1.8.8 2.3.6.1-.5.3-.8.5-1-1.7-.2-3.4-.8-3.4-3.7 0-.8.3-1.5.8-2-.1-.2-.3-1 .1-2 0 0 .6-.2 2.1.8a7 7 0 0 1 3.8 0c1.4-1 2.1-.8 2.1-.8.4 1 .2 1.8.1 2 .5.5.8 1.2.8 2 0 2.9-1.8 3.5-3.4 3.7.3.2.5.7.5 1.4v2.1c0 .2.1.5.5.4A7.5 7.5 0 0 0 8 .5z"/></svg>GitHub</button>
+          <button class="btn btn-secondary" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="#4285F4" d="M15.5 8.2c0-.6 0-1.1-.1-1.6H8v3h4.2a3.6 3.6 0 0 1-1.6 2.4v2h2.6c1.5-1.4 2.3-3.4 2.3-5.8z"/><path fill="#34A853" d="M8 16c2.2 0 4-.7 5.3-2l-2.6-2c-.7.5-1.6.8-2.7.8-2.1 0-3.9-1.4-4.5-3.3H.8v2.1A8 8 0 0 0 8 16z"/><path fill="#FBBC05" d="M3.5 9.5a4.8 4.8 0 0 1 0-3V4.4H.8a8 8 0 0 0 0 7.2z"/><path fill="#EA4335" d="M8 3.2c1.2 0 2.3.4 3.1 1.2l2.3-2.3A8 8 0 0 0 .8 4.4l2.7 2.1C4.1 4.6 5.9 3.2 8 3.2z"/></svg>Google</button>
+        </div>
+        <div class="divider">or with email</div>
+        <form data-proto>
+          <div class="field"><label for="su-name">Name</label><input class="input" id="su-name" type="text" autocomplete="name" placeholder="Maya Rodriguez" required></div>
+          <div class="field"><label for="su-email">Email</label><input class="input" id="su-email" type="email" autocomplete="email" placeholder="you@example.com" required></div>
+          <div class="field">
+            <label for="su-pw">Password</label>
+            <div class="pw"><input class="input" id="su-pw" type="password" autocomplete="new-password" minlength="10" aria-describedby="su-pw-hint" required><button type="button" data-reveal="su-pw" aria-pressed="false">Show</button></div>
+            <div class="meter" id="meter" data-score="0" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <span class="hint" id="su-pw-hint">At least 10 characters. A passphrase works well.</span>
+          </div>
+          <p class="form-msg" role="status" hidden></p>
+          <button class="btn btn-primary btn-lg btn-block" type="submit">Create account</button>
+        </form>
+        <p class="legal">By continuing you agree to the <a href="docs.html#acceptable-use">terms and acceptable use</a> and the <a href="docs.html#security-data">privacy notice</a>.</p>
+      </section>
+
+      <!-- RESET -->
+      <section class="form-card" id="reset" data-view="reset" aria-labelledby="rs-h" hidden>
+        <h1 id="rs-h">Reset your password</h1>
+        <p class="sub">We'll email you a link to choose a new one. It expires in 30 minutes.</p>
+        <form data-proto style="margin-top:28px">
+          <div class="field"><label for="rs-email">Email</label><input class="input" id="rs-email" type="email" autocomplete="email" placeholder="you@example.com" required></div>
+          <p class="form-msg" role="status" hidden></p>
+          <button class="btn btn-primary btn-lg btn-block" type="submit">Send reset link</button>
+        </form>
+      </section>
+
+      <!-- CONSENT -->
+      <section class="consent" id="consent" data-view="consent" aria-labelledby="cs-h" hidden>
+        <div class="consent-logos" aria-hidden="true">
+          <span class="app-chip">C</span>
+          <span class="dots"><i></i><i></i><i></i></span>
+          <svg class="brand-mark" viewBox="0 0 28 28"><path class="mark-bg" d="M9 3h10a6 6 0 0 1 6 6v6a6 6 0 0 1-6 6h-8.5l-4.7 3.6c-.6.4-1.3 0-1.3-.7v-3.6A6 6 0 0 1 3 15V9a6 6 0 0 1 6-6z"/><path class="mark-tick" d="M8 12.4l2.4 2.4 4.6-5M13.6 14.4l.4.4 4.6-5" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h1 id="cs-h"><b>Claude Code</b> wants to access your <span data-brand="name">WhatsApp MCP</span> account</h1>
+        <p class="acct-line"><span class="mini-av" aria-hidden="true">MR</span>maya@fastmail.example · <a href="#sign-in">Not you?</a></p>
+
+        <form data-consent>
+          <fieldset style="border:0;margin:0;padding:0">
+            <legend class="sr-only">Permissions requested</legend>
+            <ul class="scope-list">
+              <li><label><input type="checkbox" checked disabled><span><b>Read your chats, contacts &amp; messages</b><small>Search, list, and open messages and attachments. <code>whatsapp:read</code></small></span><span class="tag read">required</span></label></li>
+              <li><label><input type="checkbox" checked id="sc-send"><span><b>Send messages &amp; media as you</b><small>Your client still asks before each send. Uncheck to keep this client read-only. <code>whatsapp:send</code></small></span><span class="tag send">sends</span></label></li>
+              <li><label><input type="checkbox" id="sc-admin"><span><b>Re-link or unlink your device</b><small>Start pairing or log out from the client. <code>whatsapp:admin</code></small></span><span class="tag admin">admin</span></label></li>
+            </ul>
+          </fieldset>
+          <dl class="client-info">
+            <div><dt>Client</dt><dd><span class="verified"><svg class="ticks" viewBox="0 0 18 12" aria-hidden="true"><path d="M1.5 6.5l3 3 6-7"/><path d="M8.2 8.6l1 1 6-7"/></svg>Claude Code, verified metadata</span></dd></div>
+            <div><dt>Registered</dt><dd>Client ID metadata document</dd></div>
+            <div><dt>Redirects to</dt><dd>http://localhost:53122/callback</dd></div>
+          </dl>
+          <p class="form-msg" role="status" hidden style="margin-top:14px"></p>
+          <div class="acts">
+            <button class="btn btn-secondary" type="button" data-deny>Deny</button>
+            <button class="btn btn-primary" type="submit">Allow access</button>
+          </div>
+        </form>
+        <p class="fine">Only allow apps you trust. Revoke anytime in <a href="dashboard.html#clients">Dashboard → Clients</a>.</p>
+      </section>
+    </main>
+  </div>
+</div>
+
+<nav class="view-switch" aria-label="Prototype screens">
+  <span class="label">Screens</span>
+  <a href="#sign-in">Sign in</a><a href="#sign-up">Sign up</a><a href="#reset">Reset</a><a href="#consent">Consent</a>
+</nav>
+
+<script src="assets/site.js"></script>
+<script>
+(function () {
+  var auth = document.getElementById("auth");
+  var VIEWS = ["sign-in", "sign-up", "reset", "consent"];
+  var TITLES = { "sign-in": "Sign in", "sign-up": "Create account", "reset": "Reset password", "consent": "Authorize Claude Code" };
+  function show() {
+    var v = location.hash.slice(1); if (VIEWS.indexOf(v) === -1) v = "sign-in";
+    document.querySelectorAll("[data-view]").forEach(function (el) { el.hidden = el.getAttribute("data-view") !== v; });
+    document.querySelectorAll("[data-view-show]").forEach(function (el) { el.hidden = el.getAttribute("data-view-show") !== v; });
+    document.querySelectorAll(".view-switch a").forEach(function (a) { a.setAttribute("aria-current", String(a.getAttribute("href") === "#" + v)); });
+    auth.classList.toggle("consent-mode", v === "consent");
+    document.title = TITLES[v] + " — " + window.BRAND.name;
+    var h = document.querySelector('[data-view="' + v + '"] h1');
+    if (h && document.activeElement !== document.body) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); }
+  }
+  window.addEventListener("hashchange", show); show();
+
+  document.querySelectorAll("[data-reveal]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var i = document.getElementById(b.getAttribute("data-reveal")), vis = i.type === "password";
+      i.type = vis ? "text" : "password"; b.textContent = vis ? "Hide" : "Show"; b.setAttribute("aria-pressed", String(vis));
+    });
+  });
+
+  var pw = document.getElementById("su-pw"), meter = document.getElementById("meter");
+  pw.addEventListener("input", function () {
+    var v = pw.value, s = 0;
+    if (v.length >= 10) s++; if (v.length >= 14) s++; if (/[A-Z]/.test(v) && /[a-z]/.test(v)) s++; if (/[\d\W]/.test(v)) s++;
+    meter.setAttribute("data-score", v ? Math.max(1, s) : 0);
+  });
+
+  document.querySelectorAll("form[data-proto]").forEach(function (f) {
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var m = f.querySelector(".form-msg");
+      m.hidden = false;
+      m.textContent = "Prototype only: nothing was sent. In the app this calls Better Auth and redirects to the dashboard.";
+    });
+  });
+  var cf = document.querySelector("form[data-consent]");
+  cf.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var scopes = ["whatsapp:read"]; if (document.getElementById("sc-send").checked) scopes.push("whatsapp:send"); if (document.getElementById("sc-admin").checked) scopes.push("whatsapp:admin");
+    var m = cf.querySelector(".form-msg"); m.hidden = false; m.textContent = "Prototype: would grant " + scopes.join(", ") + " and redirect to localhost.";
+  });
+  cf.querySelector("[data-deny]").addEventListener("click", function () {
+    var m = cf.querySelector(".form-msg"); m.hidden = false; m.textContent = "Prototype: would redirect with error=access_denied.";
+  });
+})();
+</script>
+</body>
+</html>
