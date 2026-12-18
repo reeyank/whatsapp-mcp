@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Config } from './config.js';
 import type { ConnectionState } from './contract/models.js';
@@ -35,6 +35,12 @@ export interface StartServerOptions {
 export async function startServer(config: Config, options: StartServerOptions = {}): Promise<RunningServer> {
   const log = options.log ?? (() => {});
   mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+  try {
+    // auth/ (written by Baileys with default modes) and whatsapp.db are secret; keep the parent owner-only.
+    chmodSync(config.dataDir, 0o700);
+  } catch (error) {
+    log(`could not restrict ${config.dataDir} to owner-only: ${error instanceof Error ? error.message : String(error)}`);
+  }
   const store = openMessageStore(config.dataDir);
   const transport = (options.createTransport ?? createTransport)(config, {
     loadMessage: (ref) => store.getMessage(ref)?.raw ?? null,

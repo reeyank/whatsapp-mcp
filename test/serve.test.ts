@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,7 @@ let server: RunningServer | undefined;
 
 beforeEach(() => {
   dataDir = mkdtempSync(join(tmpdir(), 'wa-serve-'));
+  chmodSync(dataDir, 0o755);
 });
 
 afterEach(async () => {
@@ -45,6 +46,7 @@ describe('startServer wiring', () => {
     const logs: string[] = [];
     server = await startServer(config(), { log: (line) => logs.push(line) });
     expect(existsSync(join(dataDir, 'whatsapp.db'))).toBe(true);
+    expect(statSync(dataDir).mode & 0o077).toBe(0);
     expect(server.transport.status().state).toBe('connected');
     expect(logs.some((line) => line.startsWith(`listening on ${server!.url}`))).toBe(true);
 
