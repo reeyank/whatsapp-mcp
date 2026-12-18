@@ -8,6 +8,14 @@ import { getMigrations } from 'better-auth/db/migration';
 import { jwt } from 'better-auth/plugins';
 import type { Dialect } from 'kysely';
 import { AUTH_BASE_PATH, isSignupAllowed, OAUTH_SCOPES, type HostedConfig } from './config.js';
+import {
+  buildPasswordResetUrl,
+  buildVerificationUrl,
+  createEmailSender,
+  passwordResetEmail,
+  verificationEmail,
+  type EmailSender,
+} from './email.js';
 
 export const LOGIN_PAGE = '/sign-in';
 export const SIGNUP_PAGE = '/sign-up';
@@ -21,6 +29,10 @@ export interface AuthDeps {
    * redirects). Tests inject a stub.
    */
   fetchClientMetadata?: ClientMetadataResourceFetch;
+  /** Injected in tests; defaults to SMTP or the non-production log sender. */
+  emailSender?: EmailSender;
+  /** Revoke connected OAuth clients when a password is reset. */
+  revokeOAuthGrants?: (userId: string) => Promise<void>;
 }
 
 /**
@@ -32,6 +44,7 @@ export function buildAuthOptions(config: HostedConfig, deps: AuthDeps) {
   const socialProviders: NonNullable<BetterAuthOptions['socialProviders']> = {};
   if (config.github) socialProviders.github = { clientId: config.github.clientId, clientSecret: config.github.clientSecret };
   if (config.google) socialProviders.google = { clientId: config.google.clientId, clientSecret: config.google.clientSecret };
+  const emailSender = deps.emailSender ?? createEmailSender(config.email, (message) => console.error(message));
 
   return {
     appName: config.appName,
@@ -40,7 +53,36 @@ export function buildAuthOptions(config: HostedConfig, deps: AuthDeps) {
     secret: config.authSecret,
     database: { dialect: deps.dialect, type: 'postgres' as const },
     trustedOrigins: [config.appUrl],
-    emailAndPassword: { enabled: true, minPasswordLength: 10, maxPasswordLength: 128, autoSignIn: true },
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 10,
+      maxPasswordLength: 128,
+      autoSignIn: !config.requireEmailVerification,
+      requireEmailVerification: config.requireEmailVerification,
+      resetPasswordTokenExpiresIn: config.email.resetTokenTtlSeconds,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, token }) => {
+        const link = buildPasswordResetUrl(config.appUrl, token);
+        await emailSender.send(passwordResetEmail(config.appName, user.email, link, config.email.resetTokenTtlSeconds));
+      },
+      ...(deps.revokeOAuthGrants
+        ? {
+            onPasswordReset: async ({ user }: { user: { id: string } }) => {
+              await deps.revokeOAuthGrants!(user.id);
+            },
+          }
+        : {}),
+    },
+    emailVerification: {
+      expiresIn: config.email.verificationTokenTtlSeconds,
+      sendOnSignUp: config.requireEmailVerification,
+      sendOnSignIn: config.requireEmailVerification,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, token }) => {
+        const link = buildVerificationUrl(config.appUrl, token);
+        await emailSender.send(verificationEmail(config.appName, user.email, link, config.email.verificationTokenTtlSeconds));
+      },
+    },
     socialProviders,
     // The JWT plugin's session-JWT route would mint tokens with the access-token key: never expose it.
     disabledPaths: ['/token'],
@@ -53,10 +95,26 @@ export function buildAuthOptions(config: HostedConfig, deps: AuthDeps) {
         '/sign-in/email': { window: 60, max: 10 },
         '/sign-up/email': { window: 3600, max: 20 },
         '/oauth2/register': { window: 3600, max: 30 },
+        '/request-password-reset': { window: 900, max: 10 },
+        '/reset-password': { window: 900, max: 20 },
+        '/send-verification-email': { window: 900, max: 10 },
       },
     },
+    session: {
+      expiresIn: 60 * 60 * 24 * 7,
+      updateAge: 60 * 60 * 24,
+    },
     advanced: {
+      // Never disable origin/callback validation, including under NODE_ENV=test.
+      disableOriginCheck: false,
+      disableCSRFCheck: false,
       useSecureCookies: config.appUrl.startsWith('https://'),
+      defaultCookieAttributes: {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        secure: config.appUrl.startsWith('https://'),
+      },
       ipAddress: config.trustProxy ? { ipAddressHeaders: ['x-forwarded-for'] } : { ipAddressHeaders: [] },
     },
     databaseHooks: {

@@ -9,6 +9,7 @@ import { PGliteDialect } from 'kysely';
 import { FakeWhatsAppTransport } from 'whatsapp-mcp';
 import { createHostedApp, type HostedApp } from '../server/app.js';
 import { loadHostedConfig, type HostedConfig } from '../server/config.js';
+import type { EmailMessage, EmailSender } from '../server/email.js';
 import type { TransportFactory } from '../server/sessions.js';
 
 export const TEST_SECRET = 'test-secret-0123456789abcdef0123456789abcdef';
@@ -43,13 +44,44 @@ export class FakeFactory implements TransportFactory {
   }
 }
 
+/** Captures outgoing mail in memory; no real emails leave the process. */
+export class FakeMailer implements EmailSender {
+  readonly kind = 'log' as const;
+  readonly messages: EmailMessage[] = [];
+
+  async send(message: EmailMessage): Promise<void> {
+    this.messages.push(message);
+  }
+
+  close(): void {}
+
+  last(): EmailMessage {
+    const message = this.messages.at(-1);
+    if (!message) throw new Error('no emails were sent');
+    return message;
+  }
+
+  reset(): void {
+    this.messages.length = 0;
+  }
+}
+
 export interface TestServer {
   app: HostedApp;
   base: string;
   config: HostedConfig;
   factory: FakeFactory;
+  /** Captured mail; null when the app's configured sender was left in place. */
+  mailer: FakeMailer | null;
+  logs: string[];
   dataDir: string;
   close(): Promise<void>;
+}
+
+export interface TestServerOptions {
+  /** null = leave the app's real configured sender (for production-missing-mailer tests). */
+  emailSender?: EmailSender | null;
+  log?: (message: string) => void;
 }
 
 async function freePort(): Promise<number> {
@@ -72,10 +104,26 @@ async function fetchClientMetadata(input: RequestInfo | URL): Promise<Response> 
   return new Response(JSON.stringify(doc), { headers: { 'content-type': 'application/json' } });
 }
 
-export async function startTestServer(env: Record<string, string> = {}): Promise<TestServer> {
+export async function startTestServer(env: Record<string, string> = {}, options: TestServerOptions = {}): Promise<TestServer> {
   const port = await freePort();
   const dataDir = await mkdtemp(join(tmpdir(), 'wa-hosted-'));
   const base = `http://127.0.0.1:${port}`;
+  const logs: string[] = [];
+  const log = (message: string) => {
+    logs.push(message);
+    options.log?.(message);
+  };
+  let mailer: FakeMailer | null;
+  let emailSender: EmailSender | undefined;
+  if (options.emailSender === null) {
+    mailer = null;
+  } else if (options.emailSender) {
+    emailSender = options.emailSender;
+    mailer = options.emailSender instanceof FakeMailer ? options.emailSender : null;
+  } else {
+    mailer = new FakeMailer();
+    emailSender = mailer;
+  }
   const config = loadHostedConfig({
     APP_URL: base,
     BETTER_AUTH_SECRET: TEST_SECRET,
@@ -93,6 +141,8 @@ export async function startTestServer(env: Record<string, string> = {}): Promise
     dialect: new PGliteDialect({ pglite: async () => pglite }),
     transportFactory: factory,
     fetchClientMetadata,
+    ...(emailSender ? { emailSender } : {}),
+    log,
   });
   await app.listen();
   return {
@@ -100,6 +150,8 @@ export async function startTestServer(env: Record<string, string> = {}): Promise
     base,
     config,
     factory,
+    mailer,
+    logs,
     dataDir,
     close: async () => {
       await app.close();

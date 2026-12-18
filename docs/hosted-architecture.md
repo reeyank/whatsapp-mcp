@@ -1,6 +1,6 @@
 # Hosted architecture (multi-tenant)
 
-Status: Phase 1 spine (branch `hosted/spine`). Anyone can sign up, link their own WhatsApp, and use the 11 WhatsApp MCP tools from Claude, Codex, OpenCode, Capy, or any MCP client through one OAuth-protected URL. Landing page, docs pages, the final dashboard design, and production deploy docs are Phase 2.
+Status: Phase 2 hardened backend (`hosted/account-hardening`): the merged Phase 1 spine plus password reset, optional email verification, account deletion, and public-launch hardening. Anyone can sign up, link their own WhatsApp, and use the 11 WhatsApp MCP tools from Claude, Codex, OpenCode, Capy, or any MCP client through one OAuth-protected URL. Landing/docs/auth dashboard integration and a real public HTTPS deploy with production credentials remain launch work.
 
 The standalone self-hosted server (`src/`, `whatsapp-mcp serve`/`stdio`, the root `Dockerfile` and `compose.yaml`) is unchanged and keeps its own build and tests. See [architecture.md](architecture.md) for it.
 
@@ -10,6 +10,8 @@ The standalone self-hosted server (`src/`, `whatsapp-mcp serve`/`stdio`, the roo
 | --- | --- | --- |
 | Layout | pnpm workspace: root package stays the standalone server; `hosted/` is a second package (`@whatsapp-mcp/hosted`) that depends on it (`whatsapp-mcp: workspace:*`) | Reuses the tool contract, handlers, store, transports, and SSRF guard as a library without moving or forking them. Root `pnpm typecheck/test/build` and the root Docker image are untouched (verified: root image still builds with `--frozen-lockfile`). The root package gained an `exports` map pointing at `dist/`. |
 | Auth | Better Auth 1.7.31: `emailAndPassword` (+ optional GitHub/Google), `jwt()`, `@better-auth/mcp` `mcp()` (the OAuth 2.1 provider), `@better-auth/cimd` `cimd()` with `metadataProfile: "mcp-2026-07-28"` | Official MCP authorization profile: RFC 9728 protected resource metadata, RFC 8414 AS metadata, RFC 8707 resource binding, PKCE S256, CIMD client identity, refresh tokens. |
+| Email flows | Better Auth `emailAndPassword.sendResetPassword` and `emailVerification.sendVerificationEmail`, backed by `hosted/server/email.ts` (`nodemailer` SMTP). Links are built from `APP_URL`: `/reset-password?token=...` for reset and `/api/auth/verify-email?token=...&callbackURL=/dashboard?verified=1` for verification. Verification is optional via `HOSTED_REQUIRE_EMAIL_VERIFICATION` (default false). Reset tokens are single-use, expire in 1 h, and a reset revokes all sessions plus the user's OAuth tokens/consents. | Local sign-up works without a mailer; non-production logs links, production fails closed without SMTP and never logs or returns tokens/links. Requiring clients to re-authorize after a password reset closes `offline_access` refresh tokens that otherwise outlive sessions. |
+| Account deletion | `DELETE /api/account` with `{ "confirm": true }`: unlinks and wipes `users/<id>/`, then in one Postgres transaction deletes `whatsapp_settings`, OAuth tokens/consents/owned clients, verification rows, sessions, accounts, and the user; clears the session cookie. `/mcp` verifies the token subject still exists, so an outstanding JWT fails immediately after deletion. | One clean contract for the dashboard danger zone, a complete per-tenant wipe, and immediate invalidation of outstanding access tokens. Other users' sessions and shared anonymous OAuth client registrations are untouched. |
 | Issuer | `APP_URL` root (`jwt({ jwt: { issuer: APP_URL } })`), endpoints under `/api/auth/oauth2/*` | AS metadata then lives at the bare `/.well-known/oauth-authorization-server` (and `/.well-known/openid-configuration`), which every MCP client generation probes, including 2025-03 clients that only look at the root. A `/api/auth` issuer path would need path-inserted discovery that older clients skip. |
 | Client registration | CIMD first; DCR fallback on by default (`HOSTED_DCR_ENABLED`) with `clientRegistrationDefaultApplicationType: "infer"` | MCP 2026-07-28 prefers CIMD; Claude Code, Codex, OpenCode, Cursor and older clients still register dynamically, often with loopback or custom-scheme callbacks and no `application_type`. "infer" registers those as native clients without loosening web-client redirect rules. Registration is rate limited (30/hour/IP). |
 | Access tokens | JWT (RFC 9068) signed by the JWT plugin key, `aud = APP_URL/mcp`, `iss = APP_URL`, 15-minute TTL (`HOSTED_ACCESS_TOKEN_TTL_SECONDS`), rotating refresh tokens | `requireMcpAuth` verifies signature, issuer, audience, expiry, and scope in-process (no introspection round trip). The JWT plugin's `/token` route and `set-auth-jwt` header are disabled so no session JWT shares the signing key. Short TTL bounds how long a revoked client keeps access. |
@@ -17,6 +19,7 @@ The standalone self-hosted server (`src/`, `whatsapp-mcp serve`/`stdio`, the roo
 | MCP transport | Official SDK v2 `createMcpHandler`, stateless, `legacy: "stateless"` (default) | Serves 2026-07-28 and 2025-era clients from one factory. Better Auth recommends `legacy: "reject"`; we keep legacy serving because current Claude/Codex/OpenCode releases still speak 2025-era Streamable HTTP. Revisit once they all negotiate 2026-07-28. |
 | Database | PostgreSQL through Better Auth's built-in Kysely adapter (`pg` pool) | No schema codegen step (Drizzle would need `auth generate` on every plugin change); Better Auth's `getMigrations()` plans and applies its own tables at boot. App tables use Kysely's `Migrator` (`app_migration` table). Tests run the same code on in-process PGlite. |
 | Per-user WhatsApp data | Filesystem per user: `$HOSTED_DATA_DIR/users/<userId>/{auth/, whatsapp.db, media/}`, mode 0700 | Baileys needs a credentials directory per linked device anyway; reusing the SQLite + FTS5 store unchanged gives physical isolation (no shared table where a missing `WHERE user_id` could leak), trivial per-user wipe on unlink, and no message bodies in Postgres. Postgres holds identity, OAuth, and settings only. |
+| Launch hardening | `disableOriginCheck: false` and `disableCSRFCheck: false` (including under `NODE_ENV=test`, where Better Auth otherwise skips origin checks), `trustedOrigins: [APP_URL]`, HttpOnly + SameSite=Lax + Secure-on-HTTPS cookies (7-day session, 1-day update), same-origin `Origin` check on dashboard API mutations, production loopback Host header allowance only from loopback peers, added rate limits on password reset/verification mail, and 10–128 character passwords. | Prevents a test-mode bypass from hiding open-redirect/CSRF issues, restricts Host header attacks behind Caddy, and keeps brute-force and email-abuse surfaces bounded. |
 | Session runtime | One long-running Node process: custom `node:http` server owns `/mcp`, `/api/*`, `/api/auth/*`, `/.well-known/*`, `/healthz`; Next.js (App Router, Node runtime) is mounted as the fallback handler for pages | Baileys sockets are long-lived WebSockets with in-memory state; they cannot live in per-request or serverless route handlers. A single process with an in-memory `SessionManager` is the simplest correct design for a self-hosted product. The manager is the seam for a later split (see Scaling). |
 | UI | Next.js 16 App Router pages: `/sign-in`, `/sign-up`, `/consent`, `/dashboard`, placeholder `/` | Functional and lightly styled; Phase 2 replaces the visuals. Pages are client components calling Better Auth's browser client and the dashboard API, so they need no server imports. |
 | TLS | Caddy (compose profile `tls`) in front, or any external proxy | Automatic certificates; `flush_interval -1` keeps SSE responses streaming. |
@@ -83,7 +86,7 @@ sequenceDiagram
 | `GET /healthz` | none | app | `{ ok, name, version, database, transport, activeSessions }`; 503 when Postgres is down. No user data. |
 | `GET /.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | none, CORS `*` | Better Auth `mcp()` | RFC 9728: `resource`, `authorization_servers: [APP_URL]`, `scopes_supported: [whatsapp:read, whatsapp:send]` |
 | `GET /.well-known/oauth-authorization-server`, `/.well-known/openid-configuration` | none, CORS `*` | Better Auth | RFC 8414 / OIDC discovery; `client_id_metadata_document_supported: true`; `registration_endpoint` only when DCR is on |
-| `/api/auth/*` | varies | Better Auth | sign-up/sign-in/sign-out, social callbacks, `oauth2/authorize`, `oauth2/consent`, `oauth2/continue`, `oauth2/token`, `oauth2/register`, `oauth2/revoke`, `oauth2/introspect`, `oauth2/userinfo`, `oauth2/public-client`, `oauth2/get-consents`, `jwks` |
+| `/api/auth/*` | varies | Better Auth | sign-up/sign-in/sign-out, social callbacks, `request-password-reset`, `reset-password`, `send-verification-email`, `verify-email`, `oauth2/authorize`, `oauth2/consent`, `oauth2/continue`, `oauth2/token`, `oauth2/register`, `oauth2/revoke`, `oauth2/introspect`, `oauth2/userinfo`, `oauth2/public-client`, `oauth2/get-consents`, `jwks` |
 | `POST /mcp` | Bearer JWT, `whatsapp:read` | app | Stateless MCP (2026-07-28 and 2025-era). 401 + `resource_metadata` challenge without/invalid token, 403 `insufficient_scope`, 429 + `Retry-After` over the per-user rate, 503 at session capacity. GET/DELETE answer 405 (stateless). |
 | `/api/*` (below) | session cookie | app | Dashboard API |
 | `/sign-in`, `/sign-up`, `/consent`, `/dashboard`, `/` | page | Next.js | Auth and dashboard UI (Phase 2 restyles) |
@@ -102,10 +105,33 @@ All bodies are JSON. Every route except `/api/config` needs the Better Auth sess
 | `POST /api/whatsapp/pairing` | `{ method?: "qr" \| "phone_code", phoneNumber?: "15551234567" }` | `WhatsAppStatus` with `status.pairing` (QR payload or 8-char code) and `qrPngDataUrl` for QR. Waits up to 20 s for the challenge. 429 over `HOSTED_PAIRING_RATE_PER_HOUR`. Poll `/status` every few seconds until `connected`; request a new QR when it expires (~160 s). |
 | `POST /api/whatsapp/sending` | `{ enabled: boolean }` | `{ sendEnabled }`. Default false for every new user. |
 | `POST /api/whatsapp/logout` | `{ confirm: true }` | `{ status }`. Unlinks the device, deletes `users/<id>/` (credentials, message DB, media), resets sending to off. |
+| `DELETE /api/account` | `{ "confirm": true }` (JSON; missing/false/other → 400 `invalid_argument`) | `{ ok: true }`, with `Set-Cookie` expiring the session cookie. 401 without a session, 403 cross-origin. Unlinks WhatsApp and deletes `users/<id>/`, then transactionally deletes the Better Auth user, sessions, accounts, verification rows, OAuth access/refresh tokens and consents, user-owned `oauthClient` rows, and `whatsapp_settings`. Other users and shared OAuth client registrations are untouched. Outstanding JWT access tokens for the deleted user get 401 on the next `/mcp` call. A stale cookie on retry is 401. |
 | `GET /api/clients` | | `{ clients: [{ consentId, clientId, name, uri, scopes, createdAt, updatedAt }] }` |
 | `DELETE /api/clients/:consentId` | | `{ revoked: true }` or 404. Deletes the consent and that client's refresh/opaque tokens for this user; outstanding JWTs expire within the access-token TTL. |
 
 `ConnectionStatus` is the existing contract model: `{ state: disconnected|connecting|awaiting_pairing|connected|logged_out, transport, account, pairing, lastError, since }`.
+
+## Account lifecycle and email
+
+### Password reset
+
+1. The UI calls `POST /api/auth/request-password-reset` (`authClient.requestPasswordReset({ email, redirectTo? })`) with `{ email, redirectTo? }` and a same-origin `Origin`. `redirectTo`, when supplied, must be a safe relative path or on `APP_URL`; any other origin is rejected with 403 (`INVALID_REDIRECT_URL`). The endpoint always answers 200 with the generic "If this email exists…" message for known and unknown emails, and is rate limited to 10 requests / 15 min / IP.
+2. On a known account Better Auth creates a single-use reset token (TTL `HOSTED_RESET_PASSWORD_EXPIRES_IN`, default 3600 s) and calls the mailer. The email contains `${APP_URL}/reset-password?token=<token>` (built from `APP_URL`, not from the request's `redirectTo`). With SMTP unset outside production, the full message/link is logged for local development; in production without SMTP the request is refused with 503 `{ error: "email_unavailable" }` and no token is created or logged.
+3. The UI `/reset-password` page reads `token` from the query string and calls `POST /api/auth/reset-password` (`authClient.resetPassword({ token, newPassword })`) with JSON `{ token, newPassword }`, same-origin. Passwords are 10–128 characters. Success is `{ status: true }`.
+4. A successful reset consumes the token, changes the password, revokes every Better Auth session for that user (`revokeSessionsOnPasswordReset: true`), deletes that user's OAuth access/refresh tokens and connected-client consent rows, and invalidates the old password. Reused, unknown, or expired tokens return 400. Outstanding JWT access tokens (`aud = APP_URL/mcp`) remain accepted until they expire (≤ `HOSTED_ACCESS_TOKEN_TTL_SECONDS`, default 15 min), and the client must re-authorize because its refresh token and consent are gone.
+5. Invalid/expired/reused tokens return Better Auth's JSON error (`{ message, code }`); the reset page should show a generic "link invalid or expired" message.
+
+### Email verification
+
+- **Default (off).** `HOSTED_REQUIRE_EMAIL_VERIFICATION=false`: sign-up signs the user in immediately, sends no verification email, and `/api/me` reports `emailVerified: false`. The verification endpoints are still available for signed-in users who want to verify.
+- **Required.** With `HOSTED_REQUIRE_EMAIL_VERIFICATION=true` (and SMTP in production), Better Auth sets `autoSignIn: false`, `requireEmailVerification: true`, `sendOnSignUp: true`, `sendOnSignIn: true`, and `autoSignInAfterVerification: true`. This gates email/password sign-in; social sign-in (when enabled) is governed by the provider's verified-email claim:
+  - `POST /api/auth/sign-up/email` returns 200 `{ token: null, user }` with no session cookie and emails `${APP_URL}/api/auth/verify-email?token=<token>&callbackURL=/dashboard?verified=1` (TTL `HOSTED_VERIFICATION_EXPIRES_IN`, default 3600 s).
+  - Sign-in before verification returns 403 (`EMAIL_NOT_VERIFIED`) and re-sends the verification email.
+  - Opening the emailed link verifies the address, creates a session cookie, and redirects (302) to `/dashboard?verified=1`. Invalid or expired links redirect to the callback URL with `?error=INVALID_TOKEN` or `?error=TOKEN_EXPIRED`.
+  - A signed-in unverified user can resend via `POST /api/auth/send-verification-email` (`authClient.sendVerificationEmail({ email, callbackURL? })`), same-origin, rate limited to 10/15 min/IP.
+- **Production mailer rule.** In production, `request-password-reset`, `send-verification-email`, and `change-email` answer `503 { error: "email_unavailable", message: "Email delivery is not configured on this server" }` before Better Auth runs when SMTP is not configured; tokens and links are never logged or returned. `HOSTED_REQUIRE_EMAIL_VERIFICATION=true` in production without SMTP is a startup configuration error. Partial SMTP config (host without from, user without password, etc.) is also a startup error.
+- **SMTP settings.** `HOSTED_SMTP_HOST`, `HOSTED_SMTP_PORT` (default 587; 465 when `HOSTED_SMTP_SECURE` is unset), `HOSTED_SMTP_SECURE` (`true`/`false`), `HOSTED_SMTP_USER` + `HOSTED_SMTP_PASS` (both or neither; unauthenticated relays may omit), `HOSTED_SMTP_FROM` (required with host). Delivery uses `nodemailer` with TLS ≥1.2 and 10–30 s timeouts. Use a domain-verified sender and SPF/DKIM at your provider.
+- **Frontend notes.** The auth dashboard UI should add `/forgot-password` (form posting `requestPasswordReset`) and `/reset-password` (reads `token`, posts `resetPassword` with `newPassword` and a matching confirm field, redirects to `/sign-in?reset=1` or signs in). Better Auth's browser client exposes `requestPasswordReset`, `resetPassword`, `sendVerificationEmail`, and `verifyEmail`; all endpoints live under `/api/auth`. Email links are generated only from `APP_URL`, so `APP_URL` must be the real public HTTPS origin in production.
 
 ## Tenancy and safety
 
@@ -113,11 +139,16 @@ All bodies are JSON. Every route except `/api/config` needs the Better Auth sess
 - **Isolation.** Each user has their own directory, SQLite database, Baileys credentials, and socket. Tested: user B cannot list, search, or fetch user A's chats or messages, and pairing or unlinking one user leaves the other untouched.
 - **Lazy start.** Nothing opens for a user until their first MCP call or dashboard pairing request. A user without credentials gets no socket and no QR until they ask to pair. Users with saved credentials reconnect on open, and at boot when `HOSTED_RECONNECT_ON_BOOT=true` (default) so their history keeps syncing.
 - **Read-only by default.** Send tools (`whatsapp_send_text`, `whatsapp_send_media`) are hidden unless the user turned sending on in the dashboard **and** the token carries `whatsapp:send`. Hidden, not just refused, as in the standalone server.
-- **Limits** (env, per user unless noted): MCP requests/minute (120), sends/minute (10) and /day (200), pairing attempts/hour (10), active sessions per process (200; idle sessions that are not connected are evicted first, connected ones never), media size (8 MiB for base64 or URL media; request bodies capped accordingly), Better Auth's own limits on sign-in (10/min/IP), sign-up (20/h/IP), registration (30/h/IP).
+- **Limits** (env, per user unless noted): MCP requests/minute (120), sends/minute (10) and /day (200), pairing attempts/hour (10), active sessions per process (200; idle sessions that are not connected are evicted first, connected ones never), media size (8 MiB for base64 or URL media; request bodies capped accordingly), Better Auth's own limits on sign-in (10/min/IP), sign-up (20/h/IP), registration (30/h/IP), password-reset requests (10/15 min/IP), reset submissions (20/15 min/IP), verification-email sends (10/15 min/IP).
 - **Media.** URL media goes through the existing SSRF-guarded fetcher (public addresses only, pinned DNS, redirect re-checks, size and time caps). Downloads are returned inline only; hosted mode never writes files to disk or returns server paths (`saveMediaToDisk: false`), and asks the client to raise `maxInlineBytes` (max 10 MB) instead.
 - **CIMD fetches** use Better Auth's Node transport (public addresses only, pinned DNS, no redirects, concurrency and rate budgets).
 - **Sign-up gate.** `HOSTED_SIGNUP_ENABLED=false` closes sign-ups; `HOSTED_SIGNUP_ALLOWLIST` restricts them to listed emails or `@domains` (applies to social sign-in too).
-- **Secrets.** `BETTER_AUTH_SECRET` signs cookies and the signed OAuth query and encrypts JWKS private keys at rest. Cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when APP_URL is https.
+- **Origin and redirect validation.** Better Auth `trustedOrigins` is exactly `[APP_URL]`; origin/callback checks are pinned on (`disableOriginCheck: false`, `disableCSRFCheck: false`) even when `NODE_ENV=test`. Password-reset `redirectTo`, email-verification `callbackURL`, and OAuth client redirect URIs are validated by Better Auth; our emailed links are always built from normalized `APP_URL`. The dashboard API rejects non-GET requests unless `Origin` equals `APP_URL` (or `Sec-Fetch-Site: same-origin` when `Origin` is absent).
+- **Host allowlist.** Every request must present a Host matching the `APP_URL` hostname, `HOSTED_ALLOWED_HOSTS`, or (outside production) loopback names. In production, loopback Host names are accepted only from loopback sockets (for container health checks), so a public request through Caddy cannot bypass the allowlist with `Host: localhost`.
+- **Passwords and sessions.** Passwords are 10–128 characters (Better Auth scrypt hashing). Sessions are 7-day server-side rows refreshed daily; a password reset revokes all sessions and OAuth grants. Cookies are `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure` when `APP_URL` is HTTPS; the session cookie name gets the `__Secure-` prefix over HTTPS.
+- **Account deletion.** `DELETE /api/account` requires the session cookie, same-origin `Origin`, and `{ "confirm": true }`. It removes the user's filesystem directory and DB rows, clears the cookie, and revokes every session; `/mcp` rejects tokens whose subject no longer exists. Other tenants' directories, messages, sessions, settings, and consents are untouched (tested).
+- **Email secrecy.** Outside production, an unconfigured mailer logs the message body (including link) for convenience. In production, no email token, reset link, verification link, or SMTP credential is ever logged or returned in an HTTP response; missing SMTP fails closed.
+- **Secrets.** `BETTER_AUTH_SECRET` signs cookies and the signed OAuth query and encrypts JWKS private keys at rest. `HOSTED_SMTP_PASS` and OAuth client secrets live only in the environment/.env (mode 600). Never commit `hosted/.env`.
 
 ## Configuration
 
@@ -128,9 +159,13 @@ All bodies are JSON. Every route except `/api/config` needs the Better Auth sess
 | `DATABASE_URL` | required | `postgres://...` (compose builds it). |
 | `DATABASE_POOL_MAX` | 10 | |
 | `APP_NAME` | WhatsApp MCP | |
+| `NODE_ENV` | development (image sets production) | `production` disables link logging, fails closed for email flows without SMTP, and requires SMTP with `HOSTED_REQUIRE_EMAIL_VERIFICATION=true`. |
+| `HOSTED_REQUIRE_EMAIL_VERIFICATION` | false | Require clicking the emailed link before email/password sign-in (social sign-in follows the provider's verified email). Default false keeps local sign-up usable without email. |
+| `HOSTED_SMTP_HOST`, `HOSTED_SMTP_PORT`, `HOSTED_SMTP_SECURE`, `HOSTED_SMTP_USER`, `HOSTED_SMTP_PASS`, `HOSTED_SMTP_FROM` | unset, 587, auto (465 if port 465), unset, unset, unset | SMTP relay for password reset and verification. Host requires FROM; user/pass must be set together; unauthenticated relays may omit user/pass. Leaving host unset logs links outside production and returns 503 for email flows in production. |
+| `HOSTED_RESET_PASSWORD_EXPIRES_IN`, `HOSTED_VERIFICATION_EXPIRES_IN` | 3600, 3600 | Token lifetimes in seconds (60–86400). |
 | `HOST` / `PORT` | 127.0.0.1 / 3000 | The image sets `HOST=0.0.0.0`. |
 | `HOSTED_DATA_DIR` | ./data | `/data` in the image (volume `userdata`). |
-| `HOSTED_TRANSPORT` | baileys | `fake` gives every user an in-memory account that "pairs" 3 s after a QR is shown (demos, smoke tests). |
+| `HOSTED_TRANSPORT` | baileys | `baileys` for real accounts; `fake` gives every user an in-memory account that "pairs" 3 s after a QR is shown (development, tests, and smoke checks only — never real users). |
 | `HOSTED_ALLOWED_HOSTS` | empty | Extra Host header names. |
 | `HOSTED_TRUST_PROXY` | false | Use `X-Forwarded-For` for client IPs (set true behind Caddy). |
 | `HOSTED_SERVE_UI` | true | false = API only (tests). |
@@ -144,13 +179,14 @@ All bodies are JSON. Every route except `/api/config` needs the Better Auth sess
 
 | File | Role |
 | --- | --- |
-| `hosted/server/config.ts` | Env parsing, APP_URL rules, scopes, sign-up gate |
-| `hosted/server/auth.ts` | Better Auth options (`mcp`, `cimd`, `jwt`, social, rate limits) and migrations |
-| `hosted/server/db.ts` | Kysely/Postgres, app migrations, settings, connected-client queries |
+| `hosted/server/config.ts` | Env parsing, APP_URL rules, SMTP/email config, scopes, sign-up gate |
+| `hosted/server/auth.ts` | Better Auth options (`mcp`, `cimd`, `jwt`, social, email callbacks, rate limits) and migrations |
+| `hosted/server/email.ts` | `EmailSender` abstraction (SMTP via nodemailer, non-production log, production fail-closed), email templates, APP_URL link builders |
+| `hosted/server/db.ts` | Kysely/Postgres, app migrations, settings, connected-client queries, account-deletion and OAuth-grant revocation helpers, user-exists check |
 | `hosted/server/sessions.ts` | `SessionManager` and the `TransportFactory` seam (Baileys, dev fake) |
-| `hosted/server/mcp.ts` | `requireMcpAuth` + `createMcpHandler` per user, transport guard (send/pairing limits, logout wipe) |
-| `hosted/server/api.ts` | Dashboard API |
-| `hosted/server/app.ts` | Router, CORS, health, composition |
+| `hosted/server/mcp.ts` | `requireMcpAuth` + `createMcpHandler` per user, transport guard (send/pairing limits, logout wipe), deleted-user token check |
+| `hosted/server/api.ts` | Dashboard API, including `DELETE /api/account` |
+| `hosted/server/app.ts` | Router, CORS, health, Host validation, production email preflight, composition |
 | `hosted/server/main.ts` / `migrate.ts` | Process entry (Next.js mount, boot reconnect, graceful shutdown) / migrations only |
 | `hosted/app/*`, `hosted/lib/*` | Next.js pages and browser clients |
 | `hosted/test/*` | Vitest on PGlite with fake transports |
@@ -170,17 +206,73 @@ A local Postgres for development: `docker run -d --name wa-hosted-pg -e POSTGRES
 
 ## Deployment
 
+The intended public deployment is one host running `postgres`, one `app` replica, and Caddy for automatic TLS. Point DNS for `DOMAIN` at the host and open inbound TCP 80 and 443 (plus UDP 443 for HTTP/3). The app never needs a public port; Caddy reaches it on the internal Compose network and the host publishes the app only on `127.0.0.1:${HOSTED_PORT}` for local checks.
+
+### Prerequisites and secrets
+
+1. Copy `hosted/.env.example` to `hosted/.env` and set `chmod 600 hosted/.env`. Never commit it.
+2. Set `APP_URL=https://<domain>`, `DOMAIN=<domain>` (the host part of `APP_URL`), `HOSTED_TRUST_PROXY=true`, and `HOSTED_PORT` to a free loopback port (default 3000).
+3. Generate `BETTER_AUTH_SECRET` (`openssl rand -base64 48`, ≥32 chars) and a strong `POSTGRES_PASSWORD`. Keep the secret backed up consistently with the `pgdata` volume; changing it invalidates sessions and Better Auth's encrypted JWKS keys.
+4. Set `HOSTED_TRANSPORT=baileys` for real WhatsApp accounts. The only values are `baileys` and `fake`; `fake` is an in-memory dev/test transport (pairs 3 s after a QR) and must not serve real users.
+5. Configure SMTP: `HOSTED_SMTP_HOST`, `HOSTED_SMTP_PORT` (587 STARTTLS or 465 implicit TLS with `HOSTED_SMTP_SECURE=true`), optional `HOSTED_SMTP_USER` + `HOSTED_SMTP_PASS`, and `HOSTED_SMTP_FROM` (a verified domain sender; publish SPF/DKIM). Leave `HOSTED_REQUIRE_EMAIL_VERIFICATION=false` unless you want sign-in gated on clicking the emailed link; setting it `true` requires SMTP. Without SMTP in production, password-reset and verification requests return 503 and log a startup warning (no tokens leak).
+6. Optional social sign-in: set both `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` or `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, and register these exact callback URLs with the provider:
+   - GitHub OAuth App: `$APP_URL/api/auth/callback/github`
+   - Google OAuth 2.0 Client (Authorized redirect URI): `$APP_URL/api/auth/callback/google`
+   Leave both empty to disable that provider; setting only one of a pair is a startup error. Social sign-in still obeys `HOSTED_SIGNUP_ENABLED` / `HOSTED_SIGNUP_ALLOWLIST`.
+7. Review `HOSTED_DCR_ENABLED` (default true; needed for MCP clients without CIMD support, rate limited to 30 registrations/h/IP), sign-up gate, and the limits above before opening the host.
+
+### Start, migrate, and health-check
+
 ```sh
-cp hosted/.env.example hosted/.env        # APP_URL, DOMAIN, BETTER_AUTH_SECRET, POSTGRES_PASSWORD
+docker compose -f hosted/compose.yaml --profile tls config   # validate compose/env wiring
 docker compose -f hosted/compose.yaml --profile tls up -d --build
-curl https://$DOMAIN/healthz
+curl -fsS https://$DOMAIN/healthz
 ```
 
-- Services: `postgres` (volume `pgdata`), `app` (volume `userdata` at `/data`, published on `127.0.0.1:${HOSTED_PORT:-3000}`), `caddy` (profile `tls`, ports 80/443). Point DNS for `DOMAIN` at the host first.
-- Migrations run at every boot (idempotent). `node dist/server/migrate.js` runs them alone.
-- Using an existing proxy instead of Caddy: forward to `127.0.0.1:3000`, preserve `Host`, set `X-Forwarded-For`, disable response buffering for `/mcp` (SSE), and set `HOSTED_TRUST_PROXY=true`.
-- Back up `pgdata` (accounts, OAuth clients, signing keys) and `userdata` (linked devices and message stores). Losing `pgdata` invalidates every issued token; losing `userdata` forces users to re-pair.
-- Graceful shutdown (SIGTERM) closes HTTP, disconnects every WhatsApp socket keeping credentials, and closes the pool.
+- Migrations run automatically on every boot (Better Auth tables plus the app's `app_migration`). They are idempotent; in a one-off maintenance window run `docker compose -f hosted/compose.yaml run --rm --no-deps app node dist/server/migrate.js` with the same env if you want to migrate before swapping app code.
+- Health checks: Postgres uses `pg_isready`; the app runs `fetch('http://127.0.0.1:3000/healthz')` from the image `HEALTHCHECK` (Compose also defines it) and `/healthz` returns 200 only when Postgres answers, with `{ ok, name, version, database, transport, activeSessions }`. Caddy waits for the app to be healthy.
+- TLS: Caddy obtains and renews certificates for `DOMAIN` automatically, proxies to `app:3000`, disables response buffering (`flush_interval -1`) so MCP SSE streams work, and adds HSTS/nosniff/referrer headers while removing `Server`/`X-Powered-By`. Validate the config with `docker compose -f hosted/compose.yaml --profile tls run --rm caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile` (or any Caddy 2 binary).
+- Using an existing reverse proxy instead of Caddy: forward HTTPS to `127.0.0.1:${HOSTED_PORT}`, preserve the public `Host`, set `X-Forwarded-For`, disable response buffering for `/mcp`, terminate TLS there, and set `HOSTED_TRUST_PROXY=true`. The Host allowlist only accepts `APP_URL`'s hostname, `HOSTED_ALLOWED_HOSTS`, and loopback checks from loopback peers.
+- Single instance: run exactly one `app` replica and do not scale it horizontally. `SessionManager` owns live Baileys sockets in memory, rate limits are in process, and the session cap/idle eviction assume one process. Multiple replicas would open competing WhatsApp sockets for the same user. Upgrades should drain gracefully: Compose sends SIGTERM and the process has `stop_grace_period: 20s` to close HTTP, disconnect sockets while keeping credentials, and close Postgres.
+- Smoke check with the fake transport: use a separate Compose project name and port, e.g. `HOSTED_TRANSPORT=fake HOSTED_PORT=3911 docker compose -f hosted/compose.yaml -p wa-smoke --env-file /tmp/wa-smoke.env up -d --build`, then run `HOSTED_E2E_URL=http://127.0.0.1:3911 pnpm --filter @whatsapp-mcp/hosted vitest run test/e2e.test.ts`, and remove it with `docker compose -f hosted/compose.yaml -p wa-smoke down -v`. Never reuse the production project name or touch a live deployment on another port.
+
+### Backups and restore
+
+Back up both volumes (and `hosted/.env`, stored separately and encrypted). They contain secrets: `pgdata` has password hashes, sessions, OAuth client secrets, and encrypted JWKS keys; `userdata` has linked-device credentials and unencrypted WhatsApp message stores. Restore only into a stopped app to avoid writes racing the restore.
+
+Postgres (`pgdata`):
+
+```sh
+# Backup (custom format) from the running stack
+docker compose -f hosted/compose.yaml exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc -d "$POSTGRES_DB"' > "pgdata-$(date +%F-%H%M).dump"
+
+# Restore with app stopped (keep Caddy/Postgres up); into the existing database
+docker compose -f hosted/compose.yaml stop app
+docker compose -f hosted/compose.yaml exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < pgdata-YYYY-MM-DD-HHMM.dump
+docker compose -f hosted/compose.yaml start app
+```
+
+For a fresh volume, recreate the `postgres` container/volume first, let migrations run or restore the dump into the empty database, then start the app. Losing `pgdata` signs everyone out and invalidates issued tokens and OAuth clients; restoring `pgdata` with a different `BETTER_AUTH_SECRET` can break encrypted JWKS/session state, so keep secret and backup together.
+
+Per-user WhatsApp data (`userdata` volume, `/data/users/<id>/{auth/,whatsapp.db}`):
+
+```sh
+# Stop the app so SQLite files are quiescent, then archive the named volume
+docker compose -f hosted/compose.yaml stop app
+docker run --rm -v whatsapp-mcp-hosted_userdata:/data:ro -v "$PWD":/backup alpine   tar czf "/backup/userdata-$(date +%F-%H%M).tgz" -C /data .
+docker compose -f hosted/compose.yaml start app
+
+# Restore into the stopped app
+docker compose -f hosted/compose.yaml stop app
+docker run --rm -v whatsapp-mcp-hosted_userdata:/data -v "$PWD":/backup:ro alpine   sh -c 'rm -rf /data/* && tar xzf /backup/userdata-YYYY-MM-DD-HHMM.tgz -C /data && chown -R 1000:1000 /data'
+docker compose -f hosted/compose.yaml start app
+```
+
+If you run Compose with a custom project name, prefix the volume name accordingly (`<project>_userdata`). Encrypt backups at rest and limit access: losing `userdata` forces every user to re-pair, while leaking it exposes their linked WhatsApp sessions and message history. Backups of `userdata` are not encrypted by the app; message bodies at rest are protected only by host/volume permissions.
+
+### Public launch verification checklist
+
+After DNS/TLS/SMTP/OAuth credentials are in place: `curl https://$DOMAIN/healthz` returns `ok: true, transport: baileys`; `/`, `/sign-in`, `/sign-up`, `/consent`, `/dashboard` return 200 with `X-Frame-Options: DENY`; sign-up sends a real reset email whose link points at `https://$DOMAIN/reset-password?token=...`; resetting signs out old sessions and connected clients; `DELETE /api/account` with `{"confirm":true}` removes the user and directory; OAuth discovery (`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp`) reports the public HTTPS issuer; and one real MCP client completes CIMD/DCR + PKCE and pairs a WhatsApp account through QR (then unlink/delete test data). Automated tests only cover the fake transport and mocked mailer.
 
 ## Scaling and later splits
 
@@ -188,18 +280,22 @@ The process is single-instance by design: WhatsApp allows one live socket per li
 
 ## Testing
 
-`hosted/test` (vitest, PGlite in process, no network, no real WhatsApp):
+`hosted/test` (vitest, PGlite in process, no network, no real WhatsApp, mocked mailer):
 
 - `oauth.test.ts`: health; PRM at both paths; AS/OIDC metadata with root issuer, CIMD flag, registration endpoint; CORS preflight; 401 challenge with `resource_metadata` and scopes; garbage token → `invalid_token`; signed-out authorize → `/sign-in` with signed query; DCR (native inference, resource link); full sign-up → authorize → consent → token with PKCE → MCP tool call (2025-era and 2026-07-28); refresh; wrong-audience token signed with the server key → 401; unlinked resource refused; missing `whatsapp:read` → 403 `insufficient_scope`; consent denial; CIMD client end to end; DCR disabled.
+- `email.test.ts`: default sign-up needs no verification and sends no email; reset request emails an APP_URL `/reset-password?token=...` link, never returns the token, ignores unknown emails, and rejects untrusted `redirectTo` with 403; reset changes the password, invalidates old sessions and OAuth refresh tokens/consents, and rejects reused, invalid, and DB-expired tokens; required verification blocks sign-in until the emailed `/api/auth/verify-email` link verifies and auto-signs-in, and rejects invalid/expired JWTs; production without SMTP returns 503 for email flows without logging or returning tokens/links; sender factory logs only outside production and throws `EmailNotConfiguredError` in production.
+- `account.test.ts`: `DELETE /api/account` 401 without cookie, 400 for missing/false/non-boolean confirm, 403 cross-origin; success removes the user directory (including media), settings, sessions, accounts, verification rows, OAuth tokens/consents, and user, clears cookies, rejects old password/refresh/access tokens, leaves a second user's session/clients/WhatsApp data untouched, works for a user with no WhatsApp session, and allows re-sign-up with the same email.
+- `hardening.test.ts`: HttpOnly/SameSite cookie flags, 10-character password minimum, password-reset rate limit (429 after budget).
 - `tenancy.test.ts`: dashboard API auth and cross-origin refusal; QR and phone-code pairing per user through the API; separate directories and stores; two-user isolation across list/search/get/status; read-only default (send tools hidden), enabling sending for one user only, per-user send rate limit, `whatsapp:send` scope gate; inline-only media; connected clients list and revoke (cross-user revoke is 404); unlink wipes only that user's data; MCP 429; sign-up allowlist.
 - `sessions.test.ts`: lazy open and de-duplication, path-safe user ids, QR pairing and reconnect from credentials, boot reconnect, capacity and eviction rules, logout wipe.
-- `config.test.ts`: env validation.
+- `config.test.ts`: env validation including SMTP rules and production email verification requirements.
+- `e2e.test.ts`: black-box smoke against a running `HOSTED_TRANSPORT=fake` stack when `HOSTED_E2E_URL` is set (skipped by default).
 
-Not covered by automated tests: real Baileys pairing per user (manual, like the standalone server), real CIMD documents from Claude/Codex hosts, and the browser pages beyond build and smoke checks.
+Not covered by automated tests: real SMTP delivery (wire up provider credentials and send a reset), real Baileys pairing per user (manual, like the standalone server), real CIMD documents from Claude/Codex hosts, browser flows beyond build/headless checks, and backups/restore drills.
 
-## Phase 2
+## Remaining launch work
 
-- **Design/UI:** landing page and docs pages at `/` and `/docs`, restyle `/sign-in`, `/sign-up`, `/consent` (keep: the signed query must stay in the page URL, consent shows the `client_id` host and the `whatsapp:send` opt-out), dashboard per the design thread using the API above; per-client setup snippets (Claude Code `claude mcp add --transport http`, Codex, OpenCode, Capy).
-- **Accounts:** email verification and password reset (needs a mailer), account deletion (delete Better Auth user → cascade settings, call `SessionManager.logout`), optional 2FA.
-- **Clients:** verify the real OAuth flow from Claude Code, Codex, OpenCode, Capy, and claude.ai against a public HTTPS deployment; decide whether to keep DCR on and whether to switch `legacy` to `"reject"` once clients speak 2026-07-28.
-- **Operations:** production deploy doc (domain, DNS, backups, upgrades), metrics/log redaction review, persistent rate limits if more than one instance, admin view of sessions.
+- **Credentials and deploy:** real domain + DNS, SMTP provider credentials with SPF/DKIM, and optional GitHub/Google OAuth apps; then run the public HTTPS checklist above. None of these secrets live in the repo.
+- **Live client verification:** verify Claude Code, Codex, OpenCode, Capy, and claude.ai OAuth and live per-user Baileys pairing against the public HTTPS deployment; decide whether to keep DCR on and whether to move MCP to `legacy: "reject"` once clients speak 2026-07-28.
+- **UI integration:** landing/docs pages and restyled auth/dashboard using the API above, including `/forgot-password` and `/reset-password`, account-deletion confirmation, and error copy for `EMAIL_NOT_VERIFIED` / `email_unavailable`.
+- **Known constraints:** single app instance (in-memory sessions and rate limits), no message-body encryption at rest beyond filesystem permissions, JWT revocation lag up to 15 minutes (account deletion is immediate), email flow rate limits in memory, and no admin/support console.

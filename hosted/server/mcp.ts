@@ -3,7 +3,7 @@ import { createMcpHandler, type AuthInfo } from '@modelcontextprotocol/server';
 import { createMcpServer, TransportError, type MediaFetcher, type WhatsAppTransport } from 'whatsapp-mcp';
 import type { HostedAuth } from './auth.js';
 import { SCOPE_READ, SCOPE_SEND, type HostedConfig } from './config.js';
-import { getSettings, type AppDb } from './db.js';
+import { getSettings, userExists, type AppDb } from './db.js';
 import type { UserLimiters } from './limits.js';
 import { SessionCapacityError, type SessionManager } from './sessions.js';
 
@@ -63,6 +63,11 @@ export function createMcpEndpoint(deps: McpEndpointDeps): { fetch: (request: Req
     async (request, claims) => {
       const userId = typeof claims.sub === 'string' ? claims.sub : '';
       if (!userId) return jsonRpcError(401, 'Token has no subject');
+      if (!(await userExists(deps.db, userId))) {
+        return jsonRpcError(401, 'Token subject no longer exists', {
+          'www-authenticate': `Bearer error="invalid_token", resource_metadata="${config.appUrl}/.well-known/oauth-protected-resource/mcp"`,
+        });
+      }
       const retryMs = limiters.mcp.take(userId);
       if (retryMs > 0) {
         return jsonRpcError(429, 'Too many MCP requests; slow down', { 'retry-after': String(Math.ceil(retryMs / 1000)) });

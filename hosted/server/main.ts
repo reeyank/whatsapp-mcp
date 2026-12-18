@@ -23,6 +23,9 @@ function hostedRoot(): string {
 
 async function main(): Promise<void> {
   const config = loadHostedConfig();
+  if (config.transport === 'fake' && config.nodeEnv === 'production') {
+    log('WARNING: HOSTED_TRANSPORT=fake is for development, tests, and smoke checks only; set HOSTED_TRANSPORT=baileys for real users');
+  }
   const app = await createHostedApp(config, { log });
   if (config.serveUi) {
     const dev = process.env.NODE_ENV !== 'production';

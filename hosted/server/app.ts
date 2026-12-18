@@ -8,7 +8,8 @@ import { createMediaFetcher, type MediaFetcher } from 'whatsapp-mcp';
 import { createApi } from './api.js';
 import { createAuth, migrateAuth, type HostedAuth } from './auth.js';
 import { AUTH_BASE_PATH, HEALTH_PATH, HOSTED_VERSION, MCP_PATH, type HostedConfig } from './config.js';
-import { createAppDb, createPostgresDialect, migrateAppDb, type AppDb } from './db.js';
+import { createAppDb, createPostgresDialect, migrateAppDb, revokeUserOAuthGrants, type AppDb } from './db.js';
+import { createEmailSender, type EmailSender } from './email.js';
 import { createUserLimiters, type UserLimiters } from './limits.js';
 import { createMcpEndpoint, mcpBodyLimit } from './mcp.js';
 import { baileysTransportFactory, fakeTransportFactory, SessionManager, type TransportFactory } from './sessions.js';
@@ -21,6 +22,8 @@ export interface HostedAppDeps {
   transportFactory?: TransportFactory;
   fetchClientMetadata?: ClientMetadataResourceFetch;
   fetchMedia?: MediaFetcher;
+  /** Injected in tests; defaults to SMTP or the non-production log sender. */
+  emailSender?: EmailSender;
   /** Serves everything the API does not (the Next.js UI). */
   fallback?: NodeRequestHandler;
   log?: (message: string) => void;
@@ -41,6 +44,13 @@ export interface HostedApp {
 
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
+/** Better Auth endpoints that must send an email; refused in production when no mailer is configured. */
+const EMAIL_FLOW_PATHS = new Set([
+  `${AUTH_BASE_PATH}/request-password-reset`,
+  `${AUTH_BASE_PATH}/send-verification-email`,
+  `${AUTH_BASE_PATH}/change-email`,
+]);
+
 /** Public OAuth/MCP endpoints that browser-based MCP clients call cross-origin (no cookies involved). */
 const CORS_PATHS = new Set([
   MCP_PATH,
@@ -58,7 +68,13 @@ export async function createHostedApp(config: HostedConfig, deps: HostedAppDeps 
   const log = deps.log ?? (() => {});
   const dialect = deps.dialect ?? createPostgresDialect(config.databaseUrl, config.databasePoolMax);
   const db = createAppDb(dialect);
-  const authDeps = { dialect, fetchClientMetadata: deps.fetchClientMetadata };
+  const emailSender = deps.emailSender ?? createEmailSender(config.email, (message) => log(message));
+  const authDeps = {
+    dialect,
+    fetchClientMetadata: deps.fetchClientMetadata,
+    emailSender,
+    revokeOAuthGrants: (userId: string) => revokeUserOAuthGrants(db, userId),
+  };
   try {
     await migrateAuth(config, authDeps);
     await migrateAppDb(db);
@@ -81,9 +97,17 @@ export async function createHostedApp(config: HostedConfig, deps: HostedAppDeps 
     onerror: (error) => log(`mcp adapter error: ${error.message}`),
   });
   const apiNode = toNodeMcpHandler({ fetch: api }, { maxRequestBodySize: 64 * 1024 });
-  const validateHost = hostHeaderValidation([
-    ...new Set([new URL(config.appUrl).hostname, ...LOOPBACK_HOSTS, ...config.allowedHosts]),
+  const production = config.nodeEnv === 'production';
+  const baseValidateHost = hostHeaderValidation([
+    ...new Set([new URL(config.appUrl).hostname, ...config.allowedHosts, ...(production ? [] : LOOPBACK_HOSTS)]),
   ]);
+  const validateHost = (req: IncomingMessage, res: ServerResponse): boolean => {
+    if (production && isLoopbackAddress(req.socket.remoteAddress) && LOOPBACK_HOSTS.includes(hostnameOf(req.headers.host))) return true;
+    return baseValidateHost(req, res);
+  };
+  if (production && emailSender.kind === 'unconfigured') {
+    log('email delivery is not configured; password reset and verification requests will fail until SMTP is set');
+  }
   let fallback = deps.fallback;
 
   const health = async (): Promise<{ status: number; body: Record<string, unknown> }> => {
@@ -130,6 +154,12 @@ export async function createHostedApp(config: HostedConfig, deps: HostedAppDeps 
         res.end();
         return;
       }
+    }
+
+    if (production && emailSender.kind === 'unconfigured' && EMAIL_FLOW_PATHS.has(path)) {
+      res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ error: 'email_unavailable', message: 'Email delivery is not configured on this server' }));
+      return;
     }
 
     if (path.startsWith('/.well-known/') || path === AUTH_BASE_PATH || path.startsWith(`${AUTH_BASE_PATH}/`)) {
@@ -191,6 +221,22 @@ export async function createHostedApp(config: HostedConfig, deps: HostedAppDeps 
         await mcp.close().catch((error: unknown) => log(`mcp close failed: ${String(error)}`));
         await sessions.closeAll();
         await db.destroy().catch((error: unknown) => log(`db close failed: ${String(error)}`));
+        emailSender.close();
       })()),
   };
+}
+
+function hostnameOf(hostHeader: string | undefined): string {
+  const host = (hostHeader ?? '').trim().toLowerCase();
+  if (!host) return '';
+  if (host.startsWith('[')) {
+    const end = host.indexOf(']');
+    return end === -1 ? host : host.slice(0, end + 1);
+  }
+  return host.split(':')[0] ?? '';
+}
+
+function isLoopbackAddress(address: string | undefined): boolean {
+  if (!address) return false;
+  return address === '::1' || /^127\./.test(address) || /^::ffff:127\./.test(address);
 }
