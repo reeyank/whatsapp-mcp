@@ -1,0 +1,163 @@
+.ticks {
+  display: inline-block;
+  width: 18px;
+  height: 12px;
+  vertical-align: -1px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.ticks path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tickSent {
+  color: var(--text-3);
+}
+.tickRead {
+  color: var(--read);
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 560 14px/1.2 var(--font-sans);
+  letter-spacing: -0.005em;
+  color: var(--accent);
+}
+.label {
+  font: 520 13px/1.2 var(--font-sans);
+  color: var(--text-3);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  font: 500 12.5px/1 var(--font-sans);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.pillOk {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.pillWarn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  background: var(--warn-soft);
+}
+.pillDanger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  background: var(--danger-soft);
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.pillOk .dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.pillWarn .dot {
+  background: var(--warn);
+}
+.pillDanger .dot {
+  background: var(--danger);
+}
+.dotLive {
+  animation: pulse 2.4s var(--ease) infinite;
+}
+@keyframes pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--accent-line);
+  }
+  50% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font: 500 11px/1 var(--font-mono);
+  letter-spacing: 0.02em;
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.tagRead {
+  color: var(--read);
+  border-color: color-mix(in srgb, var(--read) 35%, transparent);
+  background: color-mix(in srgb, var(--read) 10%, transparent);
+}
+.tagSend {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+  background: var(--warn-soft);
+}
+
+.callout {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 14.5px;
+  color: var(--text-2);
+}
+.callout > svg {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--text-3);
+}
+.callout strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.callout a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.calloutWarn {
+  border-color: color-mix(in srgb, var(--warn) 38%, transparent);
+  background: var(--warn-soft);
+}
+.calloutWarn > svg {
+  color: var(--warn);
+}
+.calloutDanger {
+  border-color: color-mix(in srgb, var(--danger) 38%, transparent);
+  background: var(--danger-soft);
+}
+.calloutDanger > svg {
+  color: var(--danger);
+}
+.calloutOk {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.calloutOk > svg {
+  color: var(--accent);
+}
