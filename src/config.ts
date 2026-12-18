@@ -1,6 +1,9 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
 
+/** Default cap for media the server accepts to send (base64 or URL download). */
+export const DEFAULT_MEDIA_MAX_BYTES = 16 * 1024 * 1024;
+
 const booleanFromEnv = z
   .enum(['true', 'false', '1', '0', ''])
   .optional()
@@ -23,9 +26,15 @@ const ServeEnv = z.object({
   WHATSAPP_MCP_HOST: z.string().min(1).default('127.0.0.1'),
   WHATSAPP_MCP_PORT: z.coerce.number().int().min(0).max(65535).default(8787),
   WHATSAPP_MCP_ALLOWED_HOSTS: csv,
-  WHATSAPP_MCP_TRANSPORT: z.enum(['fake', 'baileys']).default('fake'),
+  WHATSAPP_MCP_TRANSPORT: z.enum(['fake', 'baileys']).default('baileys'),
   WHATSAPP_MCP_DATA_DIR: z.string().min(1).default('./data'),
   WHATSAPP_MCP_READ_ONLY: booleanFromEnv,
+  WHATSAPP_MCP_MEDIA_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024, 'WHATSAPP_MCP_MEDIA_MAX_BYTES must be at least 1024')
+    .max(100 * 1024 * 1024, 'WHATSAPP_MCP_MEDIA_MAX_BYTES must be at most 104857600 (100 MiB)')
+    .default(DEFAULT_MEDIA_MAX_BYTES),
 });
 
 export interface Config {
@@ -37,6 +46,8 @@ export interface Config {
   transport: 'fake' | 'baileys';
   dataDir: string;
   readOnly: boolean;
+  /** Largest media file whatsapp_send_media accepts, in bytes. */
+  mediaMaxBytes: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -53,6 +64,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     transport: e.WHATSAPP_MCP_TRANSPORT,
     dataDir: resolve(e.WHATSAPP_MCP_DATA_DIR),
     readOnly: e.WHATSAPP_MCP_READ_ONLY,
+    mediaMaxBytes: e.WHATSAPP_MCP_MEDIA_MAX_BYTES,
   };
 }
 

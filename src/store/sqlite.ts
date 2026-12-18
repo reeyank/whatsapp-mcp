@@ -410,20 +410,24 @@ export class SqliteMessageStore implements MessageStore {
       params.push(value);
     };
     if ('kind' in patch && CHAT_KINDS.has(patch.kind as string)) set('kind', patch.kind as string);
-    if ('name' in patch && (patch.name === null || typeof patch.name === 'string')) set('name', stripNul(patch.name));
+    // Sparse updates carry null/empty names; a known name is only ever replaced by another name.
+    if ('name' in patch && typeof patch.name === 'string' && patch.name.length > 0) set('name', stripNul(patch.name));
     if ('unreadCount' in patch) {
       const unread = asCount(patch.unreadCount);
       if (unread !== null) set('unread_count', unread);
     }
-    for (const [key, column] of [
-      ['lastMessageAt', 'last_message_at'],
-      ['mutedUntil', 'muted_until'],
-    ] as const) {
-      if (!(key in patch)) continue;
-      if (patch[key] === null) set(column, null);
+    if ('lastMessageAt' in patch) {
+      const value = parseTimestamp(patch.lastMessageAt);
+      if (value !== null) {
+        sets.push('last_message_at = MAX(COALESCE(last_message_at, ?), ?)');
+        params.push(value, value);
+      }
+    }
+    if ('mutedUntil' in patch) {
+      if (patch.mutedUntil === null) set('muted_until', null);
       else {
-        const value = parseTimestamp(patch[key]);
-        if (value !== null) set(column, value);
+        const value = parseTimestamp(patch.mutedUntil);
+        if (value !== null) set('muted_until', value);
       }
     }
     if ('archived' in patch && typeof patch.archived === 'boolean') set('archived', patch.archived ? 1 : 0);
@@ -461,19 +465,118 @@ export class SqliteMessageStore implements MessageStore {
          is_business = excluded.is_business`,
     ).run(input.id, str(input.phoneJid), str(input.lid), str(input.name), str(input.pushName), input.isBusiness === true ? 1 : 0);
 
-    const row = this.stmt('SELECT id, phone_jid, lid, name, push_name FROM contacts WHERE id = ?').get(input.id);
+    const id = this.mergeContactAliases(input.id);
+    this.refreshContactSearch(id);
+  }
+
+  /**
+   * One person can arrive as a LID-keyed contact first and a phone-keyed one
+   * later (Baileys switches to the phone JID once it learns the mapping). Fold
+   * every row that shares a LID or phone JID with `id` into one row, keyed by
+   * the phone JID when any row has one. Values from `id`'s row (the newest
+   * event) win, then the survivor's, then the rest. Messages and the chat kept
+   * under the retired LID move to the surviving id. Returns the surviving id.
+   */
+  private mergeContactAliases(id: string): string {
+    const columns = 'id, phone_jid, lid, name, push_name, is_business';
+    const self = this.stmt(`SELECT ${columns} FROM contacts WHERE id = ?`).get(id);
+    if (!self) return id;
+    const lid = asText(self.lid);
+    const phone = asText(self.phone_jid);
+    if (!lid && !phone) return id;
+    const others = this.stmt(
+      `SELECT ${columns} FROM contacts WHERE id <> :id AND (
+         (:lid IS NOT NULL AND (id = :lid OR lid = :lid)) OR (:phone IS NOT NULL AND (id = :phone OR phone_jid = :phone)))`,
+    ).all({ id, lid, phone });
+    if (others.length === 0) {
+      if (lid && isPhoneJid(id)) this.moveIdentity(lid, id);
+      return id;
+    }
+
+    const rows = [self, ...others];
+    const survivorRow = rows.find((row) => isPhoneJid(String(row.id))) ?? self;
+    const survivor = String(survivorRow.id);
+    const ordered = [self, ...(survivorRow === self ? [] : [survivorRow]), ...others.filter((row) => row !== survivorRow)];
+    const pick = (column: string) => {
+      for (const row of ordered) {
+        const value = asText(row[column]);
+        if (value !== null) return value;
+      }
+      return null;
+    };
+    const merged = {
+      phone: pick('phone_jid') ?? (isPhoneJid(survivor) ? survivor : null),
+      lid: pick('lid'),
+      name: pick('name'),
+      pushName: pick('push_name'),
+      isBusiness: Number(self.is_business) === 1 ? 1 : 0,
+    };
+    for (const row of rows) {
+      const rowId = String(row.id);
+      if (rowId === survivor) continue;
+      this.stmt('DELETE FROM contacts WHERE id = ?').run(rowId);
+      this.moveIdentity(rowId, survivor);
+    }
+    this.stmt('UPDATE contacts SET phone_jid = ?, lid = ?, name = ?, push_name = ?, is_business = ? WHERE id = ?').run(
+      merged.phone,
+      merged.lid,
+      merged.name,
+      merged.pushName,
+      merged.isBusiness,
+      survivor,
+    );
+    if (merged.lid && merged.lid !== survivor) this.moveIdentity(merged.lid, survivor);
+    return survivor;
+  }
+
+  /** Re-key a direct chat and its messages (and authored messages elsewhere) from one JID to another. */
+  private moveIdentity(from: string, to: string): void {
+    if (from === to || !isUserJidLike(from)) return;
+    this.stmt('UPDATE OR IGNORE messages SET chat_id = ? WHERE chat_id = ?').run(to, from);
+    this.stmt('DELETE FROM messages WHERE chat_id = ?').run(from);
+    this.stmt('UPDATE messages SET sender_id = ? WHERE sender_id = ?').run(to, from);
+    const old = this.stmt('SELECT name, unread_count, last_message_at, archived, pinned, muted_until FROM chats WHERE id = ?').get(from);
+    if (!old) return;
+    const exists = this.stmt('SELECT 1 AS x FROM chats WHERE id = ?').get(to);
+    if (!exists) {
+      this.stmt('UPDATE chats SET id = ? WHERE id = ?').run(to, from);
+    } else {
+      this.stmt(
+        `UPDATE chats SET
+           name = COALESCE(name, ?),
+           unread_count = MAX(unread_count, ?),
+           last_message_at = CASE WHEN last_message_at IS NULL THEN ? WHEN ? IS NULL THEN last_message_at
+                                  ELSE MAX(last_message_at, ?) END,
+           muted_until = COALESCE(muted_until, ?)
+         WHERE id = ?`,
+      ).run(
+        asText(old.name),
+        Number(old.unread_count) || 0,
+        asInt(old.last_message_at),
+        asInt(old.last_message_at),
+        asInt(old.last_message_at),
+        asInt(old.muted_until),
+        to,
+      );
+      this.stmt('DELETE FROM chats WHERE id = ?').run(from);
+    }
+    this.refreshChatSearchKey(to);
+  }
+
+  private refreshContactSearch(id: string): void {
+    const row = this.stmt('SELECT id, phone_jid, lid, name, push_name FROM contacts WHERE id = ?').get(id);
     if (!row) return;
     const name = asText(row.name);
     const pushName = asText(row.push_name);
     const phoneJid = asText(row.phone_jid);
     const lid = asText(row.lid);
-    const phoneSource = phoneJid ?? (input.id.endsWith('@s.whatsapp.net') ? input.id : null);
+    const phoneSource = phoneJid ?? (isPhoneJid(id) ? id : null);
     this.stmt('UPDATE contacts SET name_fold = ?, push_fold = ?, search_key = ?, digits = ? WHERE id = ?').run(
       name === null ? null : fold(name),
       pushName === null ? null : fold(pushName),
-      fold([name, pushName, input.id, phoneJid, lid].filter((part) => part !== null).join('\n')),
+      fold([name, pushName, id, phoneJid, lid].filter((part) => part !== null).join('\n')),
       phoneSource ? jidUser(phoneSource).replace(/\D/g, '') : '',
-      input.id,
+      id,
     );
   }
 
@@ -485,32 +588,38 @@ export class SqliteMessageStore implements MessageStore {
     const params: SQLInputValue[] = [];
     const text = typeof query.query === 'string' ? fold(query.query.trim()) : '';
     if (text) {
-      where.push('instr(search_key, ?) > 0');
-      params.push(text);
+      where.push('(instr(c.search_key, ?) > 0 OR instr(COALESCE(ct.search_key, \'\'), ?) > 0)');
+      params.push(text, text);
     }
     if (query.kind !== undefined) {
       if (!CHAT_KINDS.has(query.kind)) throw new StoreError('invalid_argument', `Unknown chat kind: ${String(query.kind)}`);
-      where.push('kind = ?');
+      where.push('c.kind = ?');
       params.push(query.kind);
     }
-    if (query.unreadOnly) where.push('unread_count > 0');
-    if (!query.includeArchived) where.push('archived = 0');
+    if (query.kind !== 'broadcast') {
+      where.push('c.id <> ?');
+      params.push(STATUS_BROADCAST_JID);
+    }
+    if (query.unreadOnly) where.push('c.unread_count > 0');
+    if (!query.includeArchived) where.push('c.archived = 0');
     if (query.cursor) {
-      const c = decodeCursor(query.cursor, 'c');
-      const pinned = cursorInt(c, 0);
-      const lastAt = cursorNullableInt(c, 1);
-      const id = cursorString(c, 2);
+      const cur = decodeCursor(query.cursor, 'c');
+      const pinned = cursorInt(cur, 0);
+      const lastAt = cursorNullableInt(cur, 1);
+      const id = cursorString(cur, 2);
       where.push(
         lastAt === null
-          ? '(pinned < ? OR (pinned = ? AND last_message_at IS NULL AND id > ?))'
-          : '(pinned < ? OR (pinned = ? AND (last_message_at < ? OR last_message_at IS NULL OR (last_message_at = ? AND id > ?))))',
+          ? '(c.pinned < ? OR (c.pinned = ? AND c.last_message_at IS NULL AND c.id > ?))'
+          : '(c.pinned < ? OR (c.pinned = ? AND (c.last_message_at < ? OR c.last_message_at IS NULL OR (c.last_message_at = ? AND c.id > ?))))',
       );
       params.push(...(lastAt === null ? [pinned, pinned, id] : [pinned, pinned, lastAt, lastAt, id]));
     }
+    // Direct chats often have no name of their own; fall back to the contact's saved or push name.
     const sql =
-      'SELECT id, kind, name, unread_count, last_message_at, archived, pinned, muted_until FROM chats' +
+      'SELECT c.id, c.kind, COALESCE(c.name, ct.name, ct.push_name) AS name, c.unread_count, c.last_message_at, ' +
+      'c.archived, c.pinned, c.muted_until FROM chats c LEFT JOIN contacts ct ON ct.id = c.id' +
       (where.length ? ` WHERE ${where.join(' AND ')}` : '') +
-      ' ORDER BY pinned DESC, last_message_at IS NULL, last_message_at DESC, id ASC LIMIT ?';
+      ' ORDER BY c.pinned DESC, c.last_message_at IS NULL, c.last_message_at DESC, c.id ASC LIMIT ?';
     const rows = this.stmt(sql).all(...params, limit + 1);
     const items = rows.slice(0, limit).map(rowToChat);
     const last = rows.length > limit ? rows[limit - 1] : undefined;
@@ -575,6 +684,9 @@ export class SqliteMessageStore implements MessageStore {
     if (query.chatId !== undefined) {
       where.push('m.chat_id = ?');
       params.push(query.chatId);
+    } else {
+      where.push('m.chat_id <> ?');
+      params.push(STATUS_BROADCAST_JID);
     }
     if (query.senderId !== undefined) {
       where.push('m.sender_id = ?');
@@ -983,6 +1095,17 @@ function jidUser(jid: string): string {
   const colon = user.indexOf(':');
   return colon === -1 ? user : user.slice(0, colon);
 }
+
+function isPhoneJid(jid: string): boolean {
+  return jid.endsWith('@s.whatsapp.net') || jid.endsWith('@hosted');
+}
+
+function isUserJidLike(jid: string): boolean {
+  return isPhoneJid(jid) || jid.endsWith('@lid') || jid.endsWith('@hosted.lid');
+}
+
+/** WhatsApp's status (stories) pseudo-chat; hidden from chat lists and global search unless asked for. */
+export const STATUS_BROADCAST_JID = 'status@broadcast';
 
 function inferChatKind(jid: string): ChatKind {
   if (jid.endsWith('@g.us')) return 'group';

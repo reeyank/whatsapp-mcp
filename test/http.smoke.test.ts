@@ -25,7 +25,7 @@ describe('HTTP server', () => {
 
   afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-    await running?.app.close();
+    await running?.close();
     running = undefined;
   });
 
@@ -102,8 +102,9 @@ describe('HTTP server', () => {
       const parsed = ConnectionStatus.parse((status.structuredContent as { status: unknown }).status);
       expect(parsed).toMatchObject({ state: 'connected', transport: 'fake' });
 
-      const stub = await client.callTool({ name: 'whatsapp_list_chats', arguments: {} });
-      expect(stub.isError).toBe(true);
+      const chats = await client.callTool({ name: 'whatsapp_list_chats', arguments: {} });
+      expect(chats.isError).toBeFalsy();
+      expect(chats.structuredContent).toEqual({ chats: [], nextCursor: null });
     });
   }
 

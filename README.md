@@ -14,7 +14,23 @@ Design and tool contract: [docs/architecture.md](docs/architecture.md), [docs/co
 
 ## Status
 
-Wave 2 is in progress. On `main` today the HTTP server, bearer auth, Host/Origin guards, `/healthz`, the stdio bridge, read-only mode, and an in-memory fake transport work, and all 11 tools are registered with their final schemas. Two have handlers (`whatsapp_get_status`, `whatsapp_start_pairing`). The Baileys adapter and SQLite store are separate Wave 2 branches; until the adapter merges, `WHATSAPP_MCP_TRANSPORT=baileys` exits with "not implemented yet", so use `fake`.
+Feature-complete for the first release. The server links a personal account through Baileys 7, keeps chats, contacts, and message history in SQLite with full-text search, and exposes 11 MCP tools:
+
+| Tool | What it does |
+| --- | --- |
+| `whatsapp_get_status` | Connection state and linked account |
+| `whatsapp_start_pairing` | Link the account: QR (payload plus a PNG image block) or an 8-character phone code |
+| `whatsapp_logout` | Unlink and delete the session (`confirm: true`) |
+| `whatsapp_list_chats` | Chats by recent activity, filterable, paginated |
+| `whatsapp_search_contacts` | Resolve a person by name, push name, or phone digits |
+| `whatsapp_list_messages` | Page through one chat, newest first |
+| `whatsapp_search_messages` | Full-text search across chats (phrases, `prefix*`) |
+| `whatsapp_get_message` | One message with context and its quoted message |
+| `whatsapp_send_text` | Send or reply with text (hidden when read-only) |
+| `whatsapp_send_media` | Send image, video, audio, voice, document, or sticker from base64 or a public URL (hidden when read-only) |
+| `whatsapp_download_media` | Fetch an attachment inline (images also as an image block) or save it under `data/media/` |
+
+Live pairing, history sync, and media transfer against a real account are verified by hand, not by the automated tests.
 
 ## Quick start
 
@@ -23,7 +39,6 @@ pnpm install --frozen-lockfile
 pnpm build
 cp .env.example .env && chmod 600 .env
 # set WHATSAPP_MCP_TOKEN in .env to the output of: openssl rand -hex 32
-# (use WHATSAPP_MCP_TRANSPORT=fake until the Baileys adapter is merged)
 pnpm start
 curl http://127.0.0.1:8787/healthz
 ```
@@ -31,7 +46,8 @@ curl http://127.0.0.1:8787/healthz
 Pair your phone once (manual step; see [hosting.md](docs/hosting.md#first-time-pairing)):
 
 ```bash
-node --env-file-if-exists=.env scripts/pair.mjs --phone <digits-with-country-code>
+pnpm pair                                   # QR drawn in the terminal
+pnpm pair --phone <digits-with-country-code> # or an 8-character code to type on the phone
 ```
 
 Connect a client, for example Claude Code:
@@ -44,7 +60,7 @@ claude mcp add --transport http --scope user whatsapp http://127.0.0.1:8787/mcp 
 
 Other clients (Claude Desktop, claude.ai connectors, Codex, OpenCode, Capy, stdio-only) are in [docs/clients.md](docs/clients.md).
 
-Scripts: `pnpm dev` (watch mode), `pnpm start` (built server), `pnpm stdio` (bridge, for manual use), `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm verify` (all three checks).
+Scripts: `pnpm dev` (watch mode), `pnpm start` (built server), `pnpm pair` (link the account), `pnpm stdio` (bridge, for manual use), `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm verify` (all three checks).
 
 ## Docker Compose
 
@@ -62,7 +78,8 @@ curl http://127.0.0.1:8787/healthz
 - The server binds `127.0.0.1` by default. Reach it remotely only through a tunnel, and list the tunnel hostname in `WHATSAPP_MCP_ALLOWED_HOSTS`.
 - `WHATSAPP_MCP_READ_ONLY=true` removes the send tools from every client.
 - `data/` (session keys, message database, media) is secret. `.gitignore` and `.dockerignore` exclude it, `.env`, databases, and QR files; never commit them.
-- Automated tests use the fake transport only and never contact WhatsApp.
+- `whatsapp_send_media` fetches URL media only from public http(s) hosts (no loopback, private, link-local, or metadata addresses), with a size cap (`WHATSAPP_MCP_MEDIA_MAX_BYTES`, 16 MiB default) and a 30-second timeout.
+- Automated tests use the fake transport or a mocked Baileys socket and never contact WhatsApp.
 
 ## Limitations
 
@@ -70,3 +87,4 @@ curl http://127.0.0.1:8787/healthz
 - One owner, one token, one WhatsApp account. No multi-user model.
 - No OAuth. Clients that send a static bearer header work directly; claude.ai custom connectors work through their API key sign-in but need a public HTTPS URL on port 443.
 - One server process per data directory; the stdio bridge relays to it rather than opening its own session.
+- History is what WhatsApp syncs to a linked device plus what arrives while the server runs. Old media can expire on WhatsApp's side and then cannot be downloaded.
