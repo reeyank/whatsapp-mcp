@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="en" class="no-js" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard — WhatsApp MCP</title>
+<script>(function(){try{var t=localStorage.getItem("wamcp-theme");if(!t)t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="assets/tokens.css">
+<style>
+  body { background: var(--bg); }
+  .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; background: linear-gradient(90deg, var(--bg-elev) 247px, var(--line) 247px, var(--line) 248px, transparent 248px); }
+  .side {
+    position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 4px;
+    padding: 16px 14px; border-right: 1px solid var(--line); background: var(--bg-elev);
+  }
+  .side .brand { padding: 6px 8px 18px; }
+  .side-nav { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .side-nav a {
+    display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 9px;
+    color: var(--text-2); text-decoration: none; font-size: 14px; font-weight: 520;
+  }
+  .side-nav a svg { width: 17px; height: 17px; color: var(--text-3); }
+  .side-nav a:hover { background: var(--surface-2); color: var(--text); }
+  .side-nav a[aria-current="page"] { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+  .side-nav a[aria-current="page"] svg { color: var(--accent); }
+  .side-nav .count { margin-left: auto; font: 500 11px/1 var(--font-mono); color: var(--text-3); }
+  .side-label { margin: 18px 10px 6px; font: 560 12.5px/1 var(--font-sans); color: var(--text-3); }
+  .side-bottom { margin-top: auto; display: grid; gap: 10px; }
+  .help-card { padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; color: var(--text-2); }
+  .help-card b { display: block; color: var(--text); font-size: 13.5px; margin-bottom: 4px; }
+  .help-card a { color: var(--accent); }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 30; height: 60px; display: flex; align-items: center; gap: 12px;
+    padding: 0 clamp(16px, 3vw, 32px); border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--bg) 82%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  }
+  .topbar h1 { font-size: 16px; letter-spacing: -0.01em; font-weight: 620; }
+  .topbar .crumbs { color: var(--text-3); font-size: 14px; }
+  .topbar .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .menu-toggle { display: none; }
+
+  .acct { position: relative; }
+  .acct-btn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 4px; border-radius: 10px; border: 1px solid var(--line); background: transparent; }
+  .acct-btn:hover { background: var(--surface-2); }
+  .acct-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+  .avatar { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: #e3c98f; color: #2a1f08; font: 700 12px/1 var(--font-sans); }
+  .acct-btn .nm { font-size: 13.5px; font-weight: 560; }
+  .acct-btn svg { width: 14px; height: 14px; color: var(--text-3); }
+  .menu {
+    position: absolute; right: 0; top: calc(100% + 8px); width: 248px; padding: 6px; border-radius: 14px;
+    background: var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow-lg); z-index: 40;
+  }
+  .menu[hidden] { display: none; }
+  .menu .who { padding: 10px 10px 12px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+  .menu .who b { display: block; font-size: 14px; }
+  .menu .who span { font-size: 12.5px; color: var(--text-3); }
+  .menu [role="menuitem"] { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px; border-radius: 8px; border: 0; background: none; text-align: left; text-decoration: none; color: var(--text-2); font-size: 14px; }
+  .menu [role="menuitem"]:hover, .menu [role="menuitem"]:focus-visible { background: var(--surface-2); color: var(--text); outline: none; }
+  .menu [role="menuitem"] svg { width: 16px; height: 16px; color: var(--text-3); }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+  .menu .danger { color: var(--danger) !important; }
+  .menu kbd { margin-left: auto; }
+
+  .main { padding: clamp(18px, 3vw, 32px); display: grid; gap: 20px; max-width: 1320px; width: 100%; }
+  .welcome { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px; }
+  .welcome h2 { font-size: clamp(22px, 2.6vw, 28px); letter-spacing: -0.03em; }
+  .welcome p { color: var(--text-2); margin-top: 6px; font-size: 15px; }
+  .proto-switch { display: flex; align-items: center; gap: 10px; }
+  .proto-switch .label { white-space: nowrap; }
+  .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+  .seg button { height: 30px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--text-2); font-size: 13px; font-weight: 540; white-space: nowrap; }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line), var(--shadow-sm); }
+  .seg button:focus-visible { outline: none; box-shadow: var(--ring); }
+
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; }
+  .span-7 { grid-column: span 7; } .span-5 { grid-column: span 5; } .span-8 { grid-column: span 8; } .span-4 { grid-column: span 4; } .span-12 { grid-column: span 12; } .span-6 { grid-column: span 6; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-sm); min-width: 0; scroll-margin-top: 76px; }
+  .panel-head { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+  .panel-head h3 { font-size: 15px; letter-spacing: -0.01em; font-weight: 620; }
+  .panel-head p { font-size: 13px; color: var(--text-3); }
+  .panel-head .end { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .panel-body { padding: 18px; }
+
+  /* Connection */
+  .conn { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: start; }
+  .conn-ico { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--accent); }
+  .conn-ico svg { width: 26px; height: 26px; }
+  .conn h4 { font-size: 20px; letter-spacing: -0.02em; }
+  .conn .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; font-size: 13.5px; color: var(--text-2); }
+  .conn .meta span { display: inline-flex; align-items: center; gap: 6px; }
+  .conn dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 20px 0 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .conn dl > div { padding: 12px 14px; }
+  .conn dl > div + div { border-left: 1px solid var(--line); }
+  .conn dt { font: 500 12.5px/1 var(--font-sans); color: var(--text-3); }
+  .conn dd { margin: 7px 0 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sync { margin-top: 16px; display: grid; gap: 8px; }
+  .sync-row { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-2); }
+  .bar { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 100%; background: var(--accent); border-radius: inherit; }
+  .conn-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+
+  .linking { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; }
+  .qr-wrap { position: relative; width: 232px; padding: 14px; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1px var(--line), var(--shadow); }
+  .qr-wrap svg { width: 100%; height: auto; color: #0a0c0b; }
+  .qr-wrap .logo { position: absolute; inset: 0; margin: auto; width: 44px; height: 44px; border-radius: 12px; background: #fff; display: grid; place-items: center; }
+  .qr-wrap .logo svg { width: 32px; height: 32px; }
+  .qr-wrap .logo .mark-bg { fill: #08754a; } .qr-wrap .logo .mark-tick { stroke: #fff; }
+  .qr-cap { margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12.5px; color: var(--text-3); }
+  .ring { width: 18px; height: 18px; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 3; }
+  .ring .bg { stroke: var(--surface-3); }
+  .ring .fg { stroke: var(--accent); stroke-dasharray: 44; stroke-dashoffset: 14; transition: stroke-dashoffset 1s linear; }
+  .link-steps { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 12px; counter-reset: l; }
+  .link-steps li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; font-size: 14.5px; color: var(--text-2); counter-increment: l; }
+  .link-steps li::before { content: counter(l); width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--line); font: 600 12px/1 var(--font-mono); color: var(--text); }
+  .link-steps b { color: var(--text); font-weight: 600; }
+  .proto-note { font-size: 12px; color: var(--text-3); margin-top: 14px; }
+
+  .empty { text-align: center; padding: 28px 12px 12px; }
+  .empty .conn-ico { margin: 0 auto 16px; background: var(--surface-2); border-color: var(--line); color: var(--text-3); }
+  .empty h4 { font-size: 19px; letter-spacing: -0.02em; }
+  .empty p { margin: 8px auto 20px; max-width: 420px; color: var(--text-2); font-size: 14.5px; }
+
+  /* Endpoint */
+  .endpoint { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--code-bg); border: 1px solid #222a27; }
+  .endpoint input { flex: 1; min-width: 0; border: 0; background: none; color: #e7ece8; font: 13.5px/1 var(--font-mono); padding: 6px 0; }
+  .endpoint input:focus-visible { outline: none; }
+  .endpoint:focus-within { box-shadow: 0 0 0 2px var(--accent-line); }
+  .hint-row { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 12.5px; color: var(--text-3); }
+  .hint-row span { display: inline-flex; align-items: center; gap: 6px; }
+  .quick { margin-top: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .quick .code pre { font-size: 12.5px; padding: 12px 14px; }
+  .quick .tabs { padding: 3px; }
+  .quick .tab { height: 30px; padding: 0 10px; font-size: 13px; }
+
+  /* Stats */
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+  .stat { padding: 16px 18px; }
+  .stat + .stat { border-left: 1px solid var(--line); }
+  .stat .k { font-size: 12.5px; color: var(--text-3); display: flex; align-items: center; gap: 6px; }
+  .stat .v { margin-top: 6px; font-size: 26px; font-weight: 650; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .stat .d { margin-top: 2px; font-size: 12.5px; color: var(--text-3); }
+  .stat .d.up { color: var(--accent); }
+  .chart-wrap { padding: 4px 18px 16px; border-top: 1px solid var(--line); }
+  .chart-legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--text-3); padding: 14px 0 6px; }
+  .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .chart-legend i { width: 9px; height: 9px; border-radius: 3px; }
+  #chart { width: 100%; height: 160px; }
+  #chart text { fill: var(--text-3); font: 10.5px var(--font-mono); }
+
+  /* Permissions */
+  .perm { display: grid; gap: 14px; }
+  .perm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+  .perm-row h4 { font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .perm-row p { font-size: 13.5px; color: var(--text-2); margin-top: 4px; }
+  .perm-row.is-on { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: var(--warn-soft); }
+  .confirm { padding: 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); background: var(--warn-soft); }
+  .confirm[hidden] { display: none; }
+  .confirm h4 { font-size: 14.5px; display: flex; gap: 8px; align-items: center; color: var(--text); }
+  .confirm h4 svg { width: 16px; height: 16px; color: var(--warn); }
+  .confirm ul { margin: 8px 0 12px; padding-left: 18px; font-size: 13.5px; color: var(--text-2); display: grid; gap: 4px; }
+  .confirm .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .check { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: var(--text-2); margin-bottom: 12px; }
+  .check input { width: 16px; height: 16px; margin-top: 2px; accent-color: var(--accent); }
+
+  /* Tables */
+  .tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .tbl th { text-align: left; font: 560 12.5px/1 var(--font-sans); color: var(--text-3); padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--bg-elev); white-space: nowrap; }
+  .tbl td { padding: 12px 18px; border-bottom: 1px solid var(--line); color: var(--text-2); vertical-align: middle; }
+  .tbl tr:last-child td { border-bottom: 0; }
+  .tbl td.strong { color: var(--text); font-weight: 560; }
+  .tbl .mono { font-size: 12.5px; color: var(--text); }
+  .tbl-wrap { position: relative; overflow-x: auto; }
+  .client-cell { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+  .client-cell .glyph { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font: 600 11px/1 var(--font-mono); background: var(--surface-2); border: 1px solid var(--line-strong); color: var(--text-2); }
+  .client-cell small { display: block; font-size: 12px; color: var(--text-3); font-weight: 400; }
+  .scopes-cell { display: flex; gap: 4px; flex-wrap: wrap; }
+  .res-ok { color: var(--accent); font: 500 12.5px var(--font-mono); }
+  .res-err { color: var(--danger); font: 500 12.5px var(--font-mono); }
+
+  .danger-list { display: grid; }
+  .danger-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; flex-wrap: wrap; }
+  .danger-row + .danger-row { border-top: 1px solid var(--line); }
+  .danger-row h4 { font-size: 14.5px; font-weight: 600; }
+  .danger-row p { font-size: 13.5px; color: var(--text-2); margin-top: 2px; }
+
+  .scrim { display: none; }
+  @media (max-width: 1180px) {
+    .span-7, .span-5, .span-8, .span-4, .span-6 { grid-column: span 12; }
+  }
+  @media (max-width: 880px) {
+    .app { grid-template-columns: minmax(0, 1fr); background: none; }
+    .side { position: fixed; z-index: 60; left: 0; top: 0; bottom: 0; width: min(290px, 84vw); transform: translateX(-102%); transition: transform .22s var(--ease); visibility: hidden; box-shadow: var(--shadow-lg); }
+    .side.is-open { transform: none; visibility: visible; }
+    .scrim { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.5); opacity: 0; pointer-events: none; transition: opacity .2s; }
+    .scrim.is-open { opacity: 1; pointer-events: auto; }
+    .menu-toggle { display: inline-grid; }
+    .topbar .crumbs, .acct-btn .nm, .topbar .pill { display: none; }
+    .stats { grid-template-columns: 1fr 1fr; }
+    .stat:nth-child(3) { border-left: 0; }
+    .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
+    .conn dl { grid-template-columns: 1fr 1fr; }
+    .conn dl > div:nth-child(3) { border-left: 0; }
+    .conn dl > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+    .linking { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+    .linking > div:last-child { justify-self: stretch; }
+  }
+  @media (max-width: 560px) {
+    .conn { grid-template-columns: minmax(0, 1fr); }
+    .welcome { align-items: start; }
+    .proto-switch { flex-direction: column; align-items: start; gap: 6px; width: 100%; }
+    .seg { width: 100%; } .seg button { flex: 1; padding: 0 6px; }
+    .tbl th, .tbl td { padding-inline: 14px; }
+    .hide-xs { display: none; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#dash-main">Skip to content</a>
+<div id="live-region" class="sr-only" aria-live="polite"></div>
+
+<div class="app">
+  <aside class="side" id="side" aria-label="App navigation">
+    <a class="brand" href="landing.html" aria-label="WhatsApp MCP home">
+      <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true"><path class="mark-bg" d="M9 3h10a6 6 0 0 1 6 6v6a6 6 0 0 1-6 6h-8.5l-4.7 3.6c-.6.4-1.3 0-1.3-.7v-3.6A6 6 0 0 1 3 15V9a6 6 0 0 1 6-6z"/><path class="mark-tick" d="M8 12.4l2.4 2.4 4.6-5M13.6 14.4l.4.4 4.6-5" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="brand-name" data-brand="name">WhatsApp MCP</span>
+    </a>
+    <nav aria-label="Dashboard sections">
+      <ul class="side-nav">
+        <li><a href="#overview" aria-current="page"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg>Overview</a></li>
+        <li><a href="#connection"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6" y="2.5" width="8" height="15" rx="2"/><path d="M9 14.5h2" stroke-linecap="round"/></svg>Connection</a></li>
+        <li><a href="#clients"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>Clients<span class="count">3</span></a></li>
+        <li><a href="#activity"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 10h3l2-5 4 10 2-5h4" stroke-linecap="round" stroke-linejoin="round"/></svg>Activity</a></li>
+        <li><a href="#permissions"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 2.5l6 2.5v4.5c0 4-2.7 6.7-6 8-3.3-1.3-6-4-6-8V5z" stroke-linejoin="round"/></svg>Permissions</a></li>
+        <li><a href="#settings"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="2.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" stroke-linecap="round"/></svg>Settings</a></li>
+      </ul>
+      <p class="side-label">Resources</p>
+      <ul class="side-nav">
+        <li><a href="docs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 3.5h8l4 4v9H4z" stroke-linejoin="round"/><path d="M12 3.5v4h4" stroke-linejoin="round"/></svg>Documentation</a></li>
+        <li><a href="docs.html#tools"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12.5 3.5a4 4 0 0 0-4.7 5.2L3.5 13v3.5H7l4.3-4.3a4 4 0 0 0 5.2-4.7l-2.3 2.3-2.5-.5-.5-2.5z" stroke-linejoin="round"/></svg>Tools reference</a></li>
+        <li><a data-brand-href="repo" href="https://github.com/reeyank/whatsapp-mcp"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .5a7.5 7.5 0 0 0-2.4 14.6c.4.1.5-.2.5-.4v-1.3c-2.1.5-2.5-1-2.5-1-.4-.9-.9-1.1-.9-1.1-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.2 1.8.8 2.3.6.1-.5.3-.8.5-1-1.7-.2-3.4-.8-3.4-3.7 0-.8.3-1.5.8-2-.1-.2-.3-1 .1-2 0 0 .6-.2 2.1.8a7 7 0 0 1 3.8 0c1.4-1 2.1-.8 2.1-.8.4 1 .2 1.8.1 2 .5.5.8 1.2.8 2 0 2.9-1.8 3.5-3.4 3.7.3.2.5.7.5 1.4v2.1c0 .2.1.5.5.4A7.5 7.5 0 0 0 8 .5z"/></svg>GitHub</a></li>
+      </ul>
+    </nav>
+    <div class="side-bottom">
+      <div class="help-card"><b>Self-host instead?</b>Same tools on your own hardware. <a href="docs.html#self-hosting">Read the guide</a></div>
+    </div>
+  </aside>
+  <div class="scrim" aria-hidden="true"></div>
+
+  <div>
+    <header class="topbar">
+      <button class="icon-btn menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="side">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" stroke-linecap="round"/></svg>
+      </button>
+      <span class="crumbs">Maya's workspace /</span><h1>Overview</h1>
+      <div class="right">
+        <span class="pill is-ok" id="top-status"><span class="dot dot-live"></span><span>WhatsApp connected</span></span>
+        <button class="icon-btn theme-toggle" type="button" aria-label="Switch theme">
+          <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" stroke-linejoin="round"/></svg>
+          <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4" stroke-linecap="round"/></svg>
+        </button>
+        <div class="acct">
+          <button class="acct-btn" id="acct-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="acct-menu">
+            <span class="avatar" aria-hidden="true">MR</span><span class="nm">Maya</span><span class="sr-only"> account menu</span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="menu" id="acct-menu" role="menu" aria-labelledby="acct-btn" hidden>
+            <div class="who" role="none"><b>Maya Rodriguez</b><span>maya@fastmail.example</span></div>
+            <a role="menuitem" href="#settings"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="7" r="3.5"/><path d="M3.5 17c1-3 3.5-4.5 6.5-4.5s5.5 1.5 6.5 4.5" stroke-linecap="round"/></svg>Account settings</a>
+            <a role="menuitem" href="#clients"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>Authorized clients</a>
+            <a role="menuitem" href="docs.html"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 3.5h8l4 4v9H4z" stroke-linejoin="round"/></svg>Documentation</a>
+            <hr role="none">
+            <a role="menuitem" class="danger" href="auth.html#sign-in"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 4H5a1.5 1.5 0 0 0-1.5 1.5v9A1.5 1.5 0 0 0 5 16h3M12 6.5L15.5 10 12 13.5M15.5 10H8" stroke-linecap="round" stroke-linejoin="round"/></svg>Sign out</a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main" id="dash-main">
+      <div class="welcome" id="overview">
+        <div>
+          <h2>Good evening, Maya</h2>
+          <p id="welcome-sub">Your WhatsApp is linked and 3 clients are authorized.</p>
+        </div>
+        <div class="proto-switch">
+          <span class="label" id="proto-label">Prototype state</span>
+          <div class="seg" role="group" aria-labelledby="proto-label">
+            <button type="button" data-state="connected" aria-pressed="true">Connected</button>
+            <button type="button" data-state="linking" aria-pressed="false">Linking (QR)</button>
+            <button type="button" data-state="empty" aria-pressed="false">Not linked</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <!-- Connection -->
+        <section class="panel span-7" id="connection" aria-labelledby="conn-h">
+          <div class="panel-head">
+            <h3 id="conn-h">WhatsApp connection</h3>
+            <div class="end"><span class="pill is-ok" id="conn-pill"><span class="dot"></span><span>Connected</span></span></div>
+          </div>
+          <div class="panel-body">
+            <div data-view="connected">
+              <div class="conn">
+                <div class="conn-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3" stroke-linecap="round"/></svg></div>
+                <div>
+                  <h4>Maya Rodriguez</h4>
+                  <div class="meta">
+                    <span>+1 ••• ••• 0142</span>
+                    <span>Linked Dec 15, 2026</span>
+                    <span><svg class="ticks is-read" viewBox="0 0 18 12" aria-hidden="true"><path d="M1.5 6.5l3 3 6-7"/><path d="M8.2 8.6l1 1 6-7"/></svg>Last message 2 min ago</span>
+                  </div>
+                  <dl>
+                    <div><dt>Chats</dt><dd>212</dd></div>
+                    <div><dt>Contacts</dt><dd>1,846</dd></div>
+                    <div><dt>Messages</dt><dd>18,430</dd></div>
+                    <div><dt>Uptime</dt><dd>99.8%</dd></div>
+                  </dl>
+                  <div class="sync">
+                    <div class="sync-row"><span>History sync</span><span>Complete · 14 months</span></div>
+                    <div class="bar" role="progressbar" aria-label="History sync" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+                  </div>
+                  <div class="conn-actions">
+                    <button class="btn btn-secondary btn-sm" type="button" data-goto="linking">Re-link device</button>
+                    <button class="btn btn-ghost btn-sm" type="button">Reconnect now</button>
+                    <button class="btn btn-danger btn-sm" type="button" data-goto="empty" style="margin-left:auto">Unlink WhatsApp</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div data-view="linking" hidden>
+              <div class="linking">
+                <div>
+                  <div class="qr-wrap">
+                    <svg data-fake-qr="23" role="img" aria-label="Pairing QR code placeholder (prototype, not scannable)"></svg>
+                    <span class="logo" aria-hidden="true"><svg class="brand-mark" viewBox="0 0 28 28"><path class="mark-bg" d="M9 3h10a6 6 0 0 1 6 6v6a6 6 0 0 1-6 6h-8.5l-4.7 3.6c-.6.4-1.3 0-1.3-.7v-3.6A6 6 0 0 1 3 15V9a6 6 0 0 1 6-6z"/><path class="mark-tick" d="M8 12.4l2.4 2.4 4.6-5M13.6 14.4l.4.4 4.6-5" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                  </div>
+                  <p class="qr-cap"><svg class="ring" viewBox="0 0 18 18" aria-hidden="true"><circle class="bg" cx="9" cy="9" r="7"/><circle class="fg" id="ring-fg" cx="9" cy="9" r="7"/></svg><span id="qr-timer">New code in 14 s</span></p>
+                </div>
+                <div>
+                  <h4 style="font-size:20px;letter-spacing:-.02em">Scan with WhatsApp on your phone</h4>
+                  <ol class="link-steps">
+                    <li><span>Open <b>WhatsApp</b> on your phone.</span></li>
+                    <li><span>Go to <b>Settings → Linked devices</b> (Android: <b>⋮ → Linked devices</b>).</span></li>
+                    <li><span>Tap <b>Link a device</b> and point the camera at this code.</span></li>
+                  </ol>
+                  <div class="conn-actions">
+                    <button class="btn btn-secondary btn-sm" type="button">Link with phone number instead</button>
+                    <button class="btn btn-ghost btn-sm" type="button" data-goto="connected">Cancel</button>
+                  </div>
+                  <p class="proto-note">The code refreshes about every 20 seconds and is never stored. This prototype shows a decorative pattern, not a real code.</p>
+                </div>
+              </div>
+            </div>
+
+            <div data-view="empty" hidden>
+              <div class="empty">
+                <div class="conn-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3" stroke-linecap="round"/></svg></div>
+                <h4>Link your WhatsApp to get started</h4>
+                <p>Scan one QR code from your phone. Your phone stays the primary device, and you can unlink at any time.</p>
+                <button class="btn btn-primary" type="button" data-goto="linking">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="4.5" height="4.5" rx="1"/><rect x="9.5" y="2" width="4.5" height="4.5" rx="1"/><rect x="2" y="9.5" width="4.5" height="4.5" rx="1"/><path d="M9.5 9.5h2v2M14 9.5v.01M9.5 14h4.5v-2" stroke-linecap="round"/></svg>
+                  Link WhatsApp</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Endpoint -->
+        <section class="panel span-5" aria-labelledby="ep-h">
+          <div class="panel-head"><h3 id="ep-h">Your MCP endpoint</h3><div class="end"><a class="btn btn-ghost btn-sm" href="docs.html#clients">Setup guides</a></div></div>
+          <div class="panel-body">
+            <label class="sr-only" for="ep">MCP endpoint URL</label>
+            <div class="endpoint">
+              <input id="ep" readonly value="https://whatsapp-mcp.example/mcp">
+              <button class="copy-btn" type="button" data-copy="#ep"></button>
+            </div>
+            <div class="hint-row">
+              <span><svg class="ticks" viewBox="0 0 18 12" aria-hidden="true"><path d="M1.5 6.5l3 3 6-7"/><path d="M8.2 8.6l1 1 6-7"/></svg>OAuth, no key needed</span>
+              <span><svg class="ticks" viewBox="0 0 18 12" aria-hidden="true"><path d="M1.5 6.5l3 3 6-7"/><path d="M8.2 8.6l1 1 6-7"/></svg>Streamable HTTP</span>
+            </div>
+            <div class="quick">
+              <div class="tabs" role="tablist" aria-label="Client quickstart">
+                <button class="tab" role="tab" id="q-cc" aria-controls="qp-cc" aria-selected="true">Claude Code</button>
+                <button class="tab" role="tab" id="q-cx" aria-controls="qp-cx" aria-selected="false">Codex</button>
+                <button class="tab" role="tab" id="q-oc" aria-controls="qp-oc" aria-selected="false">OpenCode</button>
+                <button class="tab" role="tab" id="q-cl" aria-controls="qp-cl" aria-selected="false">Claude</button>
+                <button class="tab" role="tab" id="q-cy" aria-controls="qp-cy" aria-selected="false">Capy</button>
+              </div>
+              <div role="tabpanel" id="qp-cc" aria-labelledby="q-cc"><div class="code"><div class="code-head"><span>terminal</span><button class="copy-btn" type="button" data-copy></button></div><pre><code><span class="tk-cmd">claude</span> mcp add --transport http whatsapp \
+  https://<span data-brand="domain">whatsapp-mcp.example</span>/mcp</code></pre></div></div>
+              <div role="tabpanel" id="qp-cx" aria-labelledby="q-cx" hidden><div class="code"><div class="code-head"><span>terminal</span><button class="copy-btn" type="button" data-copy></button></div><pre><code><span class="tk-cmd">codex</span> mcp add whatsapp --url https://<span data-brand="domain">whatsapp-mcp.example</span>/mcp
+<span class="tk-cmd">codex</span> mcp login whatsapp</code></pre></div></div>
+              <div role="tabpanel" id="qp-oc" aria-labelledby="q-oc" hidden><div class="code"><div class="code-head"><span>opencode.json → mcp.servers</span><button class="copy-btn" type="button" data-copy></button></div><pre><code><span class="tk-k">"whatsapp"</span>: { <span class="tk-k">"type"</span>: <span class="tk-s">"remote"</span>,
+  <span class="tk-k">"url"</span>: <span class="tk-s">"https://<span data-brand="domain">whatsapp-mcp.example</span>/mcp"</span> }</code></pre></div></div>
+              <div role="tabpanel" id="qp-cl" aria-labelledby="q-cl" hidden><div class="code"><div class="code-head"><span>claude.ai · Desktop · mobile</span></div><pre><code>Settings → Connectors → Add custom connector
+URL: https://<span data-brand="domain">whatsapp-mcp.example</span>/mcp → Connect</code></pre></div></div>
+              <div role="tabpanel" id="qp-cy" aria-labelledby="q-cy" hidden><div class="code"><div class="code-head"><span>Capy</span></div><pre><code>Settings → MCP &amp; plugins → Add MCP server
+Streamable HTTP · OAuth · Owner: Only you</code></pre></div></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Stats -->
+        <section class="panel span-8" id="activity" aria-labelledby="stats-h">
+          <div class="panel-head"><h3 id="stats-h">Usage</h3><p class="hide-xs">Last 14 days</p><div class="end"><a class="btn btn-ghost btn-sm" href="#recent">View log</a></div></div>
+          <div class="stats">
+            <div class="stat"><div class="k">Tool calls</div><div class="v">1,284</div><div class="d up">+18% vs prior</div></div>
+            <div class="stat"><div class="k">Searches</div><div class="v">642</div><div class="d">50% of calls</div></div>
+            <div class="stat"><div class="k">Messages sent</div><div class="v">37</div><div class="d">all approved in-client</div></div>
+            <div class="stat"><div class="k">Errors</div><div class="v">0.6%</div><div class="d">8 calls, 6 rate-limited</div></div>
+          </div>
+          <div class="chart-wrap">
+            <div class="chart-legend"><span><i style="background:var(--accent)"></i>Read</span><span><i style="background:var(--warn)"></i>Send</span></div>
+            <svg id="chart" role="img" aria-label="Bar chart of daily tool calls over 14 days, peaking at 140 on Dec 16"></svg>
+          </div>
+        </section>
+
+        <!-- Permissions -->
+        <section class="panel span-4" id="permissions" aria-labelledby="perm-h">
+          <div class="panel-head"><h3 id="perm-h">Permissions</h3><div class="end"><span class="pill" id="mode-pill"><span class="dot"></span><span>Read-only</span></span></div></div>
+          <div class="panel-body perm">
+            <div class="perm-row">
+              <div><h4>Read chats &amp; messages</h4><p>Search, list, open messages, download media.</p></div>
+              <span class="tag read">always on</span>
+            </div>
+            <div class="perm-row" id="send-row">
+              <div><h4 id="send-label">Allow sending</h4><p id="send-desc">Lets authorized clients send text and media as you. Off: send tools are hidden from every client.</p></div>
+              <label class="switch"><input type="checkbox" id="send-toggle" aria-labelledby="send-label" aria-describedby="send-desc"><span class="track"></span><span class="thumb"></span></label>
+            </div>
+            <div class="confirm" id="send-confirm" hidden role="group" aria-labelledby="confirm-h">
+              <h4 id="confirm-h"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2.5l8 14.5H2z" stroke-linejoin="round"/><path d="M10 8v4M10 14.4v.3" stroke-linecap="round"/></svg>Before you turn on sending</h4>
+              <ul>
+                <li>Messages go out from your number, as you.</li>
+                <li>WhatsApp may ban numbers that send automated, bulk, or unsolicited messages.</li>
+                <li>Keep per-call approval on in your clients.</li>
+              </ul>
+              <label class="check"><input type="checkbox" id="ack"> I've read the <a href="docs.html#acceptable-use" style="color:var(--text)">acceptable use</a> rules.</label>
+              <div class="row">
+                <button class="btn btn-primary btn-sm" type="button" id="send-enable" disabled>Enable sending</button>
+                <button class="btn btn-ghost btn-sm" type="button" id="send-cancel">Cancel</button>
+              </div>
+            </div>
+            <div class="perm-row">
+              <div><h4>Re-link from clients</h4><p>Allow <code>start_pairing</code> and <code>logout</code> for clients granted <code>whatsapp:admin</code>.</p></div>
+              <label class="switch"><input type="checkbox" aria-label="Allow re-link and unlink from clients"><span class="track"></span><span class="thumb"></span></label>
+            </div>
+          </div>
+        </section>
+
+        <!-- Clients -->
+        <section class="panel span-12" id="clients" aria-labelledby="clients-h">
+          <div class="panel-head"><h3 id="clients-h">Authorized clients</h3><p class="hide-xs">Each client signed in with OAuth and holds its own grant.</p></div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th scope="col">Client</th><th scope="col">Scopes</th><th scope="col">Authorized</th><th scope="col">Last used</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                <tr><td class="strong"><div class="client-cell"><span class="glyph" aria-hidden="true">CC</span><span>Claude Code<small>MacBook Pro · CLI</small></span></div></td><td><div class="scopes-cell"><span class="tag read">read</span><span class="tag send">send</span></div></td><td>Dec 15</td><td>2 min ago</td><td style="text-align:right"><button class="btn btn-danger btn-sm" type="button">Revoke</button></td></tr>
+                <tr><td class="strong"><div class="client-cell"><span class="glyph" aria-hidden="true">Cy</span><span>Capy<small>Workspace connector</small></span></div></td><td><div class="scopes-cell"><span class="tag read">read</span></div></td><td>Dec 16</td><td>1 h ago</td><td style="text-align:right"><button class="btn btn-danger btn-sm" type="button">Revoke</button></td></tr>
+                <tr><td class="strong"><div class="client-cell"><span class="glyph" aria-hidden="true">Cx</span><span>Codex<small>CLI · dynamic registration</small></span></div></td><td><div class="scopes-cell"><span class="tag read">read</span></div></td><td>Dec 17</td><td>Yesterday</td><td style="text-align:right"><button class="btn btn-danger btn-sm" type="button">Revoke</button></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Recent -->
+        <section class="panel span-12" id="recent" aria-labelledby="recent-h">
+          <div class="panel-head"><h3 id="recent-h">Recent tool calls</h3><p class="hide-xs">Metadata only. Message text is never logged.</p></div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th scope="col">Time</th><th scope="col">Client</th><th scope="col">Tool</th><th scope="col">Result</th><th scope="col">Duration</th></tr></thead>
+              <tbody>
+                <tr><td>21:42:08</td><td class="strong">Claude Code</td><td class="mono">whatsapp_send_text</td><td><span class="res-ok">ok · pending→read</span></td><td>412 ms</td></tr>
+                <tr><td>21:41:51</td><td class="strong">Claude Code</td><td class="mono">whatsapp_get_message</td><td><span class="res-ok">ok</span></td><td>18 ms</td></tr>
+                <tr><td>21:41:49</td><td class="strong">Claude Code</td><td class="mono">whatsapp_search_messages</td><td><span class="res-ok">ok · 6 results</span></td><td>38 ms</td></tr>
+                <tr><td>20:37:12</td><td class="strong">Capy</td><td class="mono">whatsapp_download_media</td><td><span class="res-err">media_unavailable</span></td><td>1.2 s</td></tr>
+                <tr><td>20:36:58</td><td class="strong">Capy</td><td class="mono">whatsapp_list_messages</td><td><span class="res-ok">ok · 50 messages</span></td><td>22 ms</td></tr>
+                <tr><td>Yesterday</td><td class="strong">Codex</td><td class="mono">whatsapp_list_chats</td><td><span class="res-ok">ok · 20 chats</span></td><td>15 ms</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Settings / danger -->
+        <section class="panel span-12" id="settings" aria-labelledby="danger-h">
+          <div class="panel-head"><h3 id="danger-h">Danger zone</h3></div>
+          <div class="danger-list">
+            <div class="danger-row"><div><h4>Unlink WhatsApp</h4><p>Ends the linked-device session. Stored messages stay so re-linking is instant.</p></div><button class="btn btn-danger btn-sm" type="button" data-goto="empty">Unlink</button></div>
+            <div class="danger-row"><div><h4>Delete stored messages</h4><p>Erases the message index and downloaded media. Your WhatsApp itself is untouched.</p></div><button class="btn btn-danger btn-sm" type="button">Delete data</button></div>
+            <div class="danger-row"><div><h4>Delete account</h4><p>Unlinks, revokes every client, and erases everything we hold for you.</p></div><button class="btn btn-danger btn-sm" type="button">Delete account</button></div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="assets/site.js"></script>
+<script>
+(function () {
+  var B = window.BRAND;
+  document.getElementById("ep").value = "https://" + B.domain + "/mcp";
+
+  /* Prototype state switcher */
+  var views = document.querySelectorAll("[data-view]");
+  var segBtns = document.querySelectorAll(".seg button");
+  var pill = document.getElementById("conn-pill"), topPill = document.getElementById("top-status");
+  var STATES = {
+    connected: { cls: "is-ok", text: "Connected", top: "WhatsApp connected", sub: "Your WhatsApp is linked and 3 clients are authorized." },
+    linking: { cls: "is-warn", text: "Waiting for scan", top: "Linking…", sub: "Scan the code with your phone to finish linking." },
+    empty: { cls: "", text: "Not linked", top: "WhatsApp not linked", sub: "Link WhatsApp to start using it from your AI clients." }
+  };
+  var timer = null;
+  function setState(s) {
+    views.forEach(function (v) { v.hidden = v.getAttribute("data-view") !== s; });
+    segBtns.forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-state") === s)); });
+    [pill, topPill].forEach(function (p, i) {
+      p.className = "pill " + STATES[s].cls;
+      p.querySelector("span:last-child").textContent = i ? STATES[s].top : STATES[s].text;
+    });
+    document.getElementById("welcome-sub").textContent = STATES[s].sub;
+    document.getElementById("live-region").textContent = "Connection: " + STATES[s].text;
+    clearInterval(timer);
+    if (s === "linking") startCountdown();
+  }
+  function startCountdown() {
+    var left = 20, fg = document.getElementById("ring-fg"), label = document.getElementById("qr-timer");
+    var svg = document.querySelector("[data-view=linking] svg[data-fake-qr]");
+    function tick() {
+      label.textContent = "New code in " + left + " s";
+      fg.style.strokeDashoffset = String(44 - (44 * left) / 20);
+      if (left-- <= 0) { left = 20; window.drawFakeQR(svg, Math.floor(Math.random() * 1e6) + 1); }
+    }
+    tick(); timer = setInterval(tick, 1000);
+  }
+  segBtns.forEach(function (b) { b.addEventListener("click", function () { setState(b.getAttribute("data-state")); }); });
+  document.querySelectorAll("[data-goto]").forEach(function (b) { b.addEventListener("click", function () { setState(b.getAttribute("data-goto")); document.getElementById("connection").scrollIntoView({ block: "start" }); }); });
+
+  /* Sending toggle with confirmation */
+  var toggle = document.getElementById("send-toggle"), confirmBox = document.getElementById("send-confirm");
+  var ack = document.getElementById("ack"), enable = document.getElementById("send-enable"), cancel = document.getElementById("send-cancel");
+  var row = document.getElementById("send-row"), mode = document.getElementById("mode-pill");
+  function setMode(on) {
+    toggle.checked = on; row.classList.toggle("is-on", on);
+    mode.className = "pill " + (on ? "is-warn" : "");
+    mode.querySelector("span:last-child").textContent = on ? "Sending on" : "Read-only";
+    document.getElementById("live-region").textContent = on ? "Sending enabled" : "Read-only mode";
+  }
+  toggle.addEventListener("change", function () {
+    if (toggle.checked) { toggle.checked = false; confirmBox.hidden = false; ack.checked = false; enable.disabled = true; ack.focus(); }
+    else setMode(false);
+  });
+  ack.addEventListener("change", function () { enable.disabled = !ack.checked; });
+  enable.addEventListener("click", function () { confirmBox.hidden = true; setMode(true); toggle.focus(); });
+  cancel.addEventListener("click", function () { confirmBox.hidden = true; toggle.focus(); });
+
+  /* Account menu */
+  var btn = document.getElementById("acct-btn"), menu = document.getElementById("acct-menu");
+  var items = Array.prototype.slice.call(menu.querySelectorAll('[role="menuitem"]'));
+  function openMenu(open) { menu.hidden = !open; btn.setAttribute("aria-expanded", String(open)); if (open) items[0].focus(); }
+  btn.addEventListener("click", function () { openMenu(menu.hidden); });
+  menu.addEventListener("keydown", function (e) {
+    var i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+    if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+    if (e.key === "Escape") { openMenu(false); btn.focus(); }
+    if (e.key === "Tab") openMenu(false);
+  });
+  document.addEventListener("click", function (e) { if (!menu.hidden && !e.target.closest(".acct")) openMenu(false); });
+
+  /* Mobile nav drawer */
+  var side = document.getElementById("side"), scrim = document.querySelector(".scrim"), mt = document.querySelector(".menu-toggle");
+  function drawer(open) { side.classList.toggle("is-open", open); scrim.classList.toggle("is-open", open); mt.setAttribute("aria-expanded", String(open)); if (open) side.querySelector("a").focus(); }
+  mt.addEventListener("click", function () { drawer(!side.classList.contains("is-open")); });
+  scrim.addEventListener("click", function () { drawer(false); });
+  side.addEventListener("click", function (e) { if (e.target.closest("a") && window.innerWidth <= 880) drawer(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && side.classList.contains("is-open")) { drawer(false); mt.focus(); } });
+
+  /* Sidebar current section */
+  var links = Array.prototype.slice.call(document.querySelectorAll('.side-nav a[href^="#"]'));
+  function spy() {
+    var y = window.scrollY + 100, cur = links[0];
+    links.forEach(function (a) { var t = document.querySelector(a.getAttribute("href")); if (t && t.getBoundingClientRect().top + window.scrollY <= y) cur = a; });
+    links.forEach(function (a) { if (a === cur) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  }
+  window.addEventListener("scroll", spy, { passive: true });
+
+  /* Usage chart */
+  var data = [[62,2],[71,1],[58,4],[90,3],[84,2],[45,0],[38,1],[77,5],[96,3],[102,2],[121,6],[134,6],[88,1],[112,1]];
+  var svg = document.getElementById("chart");
+  function draw() {
+    var W = svg.clientWidth || 600, H = 160, pad = 22, max = 150, n = data.length, gap = 6;
+    var bw = (W - gap * (n - 1)) / n, out = "";
+    [0, 50, 100, 150].forEach(function (g) { var y = H - pad - (g / max) * (H - pad - 8); out += '<line x1="0" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="var(--line)" stroke-dasharray="2 4"/>'; });
+    data.forEach(function (d, i) {
+      var x = i * (bw + gap), hr = (d[0] / max) * (H - pad - 8), hs = (d[1] / max) * (H - pad - 8) + (d[1] ? 2 : 0);
+      var yR = H - pad - hr, yS = yR - hs;
+      out += '<rect x="' + x + '" y="' + yR + '" width="' + bw + '" height="' + hr + '" rx="3" fill="var(--accent)" opacity="' + (i === n - 1 ? 1 : 0.75) + '"/>';
+      if (d[1]) out += '<rect x="' + x + '" y="' + yS + '" width="' + bw + '" height="' + (hs - 2) + '" rx="2" fill="var(--warn)"/>';
+      if (i % 2 === 1 || n < 10) out += '<text x="' + (x + bw / 2) + '" y="' + (H - 6) + '" text-anchor="middle">' + (5 + i) + '</text>';
+    });
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    svg.innerHTML = out;
+  }
+  draw(); window.addEventListener("resize", draw);
+})();
+</script>
+</body>
+</html>
