@@ -18,6 +18,74 @@ describe('hosted config', () => {
     expect(config.trustProxy).toBe(false);
     expect(config.limits.mediaMaxBytes).toBe(8 * 1024 * 1024);
     expect(config.github).toBeNull();
+    expect(config.nodeEnv).toBe('development');
+    expect(config.requireEmailVerification).toBe(false);
+    expect(config.email).toMatchObject({
+      smtp: null,
+      logLinks: true,
+      resetTokenTtlSeconds: 3600,
+      verificationTokenTtlSeconds: 3600,
+    });
+  });
+
+  it('parses SMTP settings and rejects partial configs', () => {
+    const smtp = loadHostedConfig({
+      ...base,
+      HOSTED_SMTP_HOST: 'smtp.example.com',
+      HOSTED_SMTP_FROM: 'WhatsApp MCP <no-reply@example.com>',
+      HOSTED_SMTP_USER: 'user',
+      HOSTED_SMTP_PASS: 'pass',
+    });
+    expect(smtp.email.smtp).toEqual({
+      host: 'smtp.example.com',
+      port: 587,
+      secure: false,
+      user: 'user',
+      pass: 'pass',
+      from: 'WhatsApp MCP <no-reply@example.com>',
+    });
+    const implicitTls = loadHostedConfig({
+      ...base,
+      HOSTED_SMTP_HOST: 'smtp.example.com',
+      HOSTED_SMTP_PORT: '465',
+      HOSTED_SMTP_FROM: 'no-reply@example.com',
+    });
+    expect(implicitTls.email.smtp).toMatchObject({ port: 465, secure: true, user: null, pass: null });
+    const explicitSecure = loadHostedConfig({
+      ...base,
+      HOSTED_SMTP_HOST: 'smtp.example.com',
+      HOSTED_SMTP_PORT: '587',
+      HOSTED_SMTP_SECURE: 'true',
+      HOSTED_SMTP_FROM: 'no-reply@example.com',
+    });
+    expect(explicitSecure.email.smtp).toMatchObject({ secure: true });
+
+    expect(() => loadHostedConfig({ ...base, HOSTED_SMTP_HOST: 'smtp.example.com' })).toThrow(/HOSTED_SMTP_FROM/);
+    expect(() =>
+      loadHostedConfig({ ...base, HOSTED_SMTP_HOST: 'smtp.example.com', HOSTED_SMTP_FROM: 'no-reply@example.com', HOSTED_SMTP_USER: 'u' }),
+    ).toThrow(/HOSTED_SMTP_PASS/);
+    expect(() => loadHostedConfig({ ...base, HOSTED_SMTP_FROM: 'no-reply@example.com' })).toThrow(/HOSTED_SMTP_HOST/);
+    expect(() => loadHostedConfig({ ...base, HOSTED_SMTP_HOST: 'smtp.example.com', HOSTED_SMTP_FROM: 'nope' })).toThrow(/email address/);
+    expect(loadHostedConfig({ ...base, HOSTED_SMTP_PORT: '587', HOSTED_SMTP_SECURE: 'false' }).email.smtp).toBeNull();
+  });
+
+  it('requires SMTP for email verification in production and disables link logging there', () => {
+    expect(() =>
+      loadHostedConfig({ ...base, NODE_ENV: 'production', HOSTED_REQUIRE_EMAIL_VERIFICATION: 'true' }),
+    ).toThrow(/requires SMTP in production/);
+    const prod = loadHostedConfig({ ...base, NODE_ENV: 'production' });
+    expect(prod.email.logLinks).toBe(false);
+    expect(prod.requireEmailVerification).toBe(false);
+    const prodSmtp = loadHostedConfig({
+      ...base,
+      NODE_ENV: 'production',
+      HOSTED_REQUIRE_EMAIL_VERIFICATION: 'true',
+      HOSTED_SMTP_HOST: 'smtp.example.com',
+      HOSTED_SMTP_FROM: 'no-reply@example.com',
+    });
+    expect(prodSmtp.requireEmailVerification).toBe(true);
+    expect(prodSmtp.email.smtp?.host).toBe('smtp.example.com');
+    expect(loadHostedConfig({ ...base, HOSTED_REQUIRE_EMAIL_VERIFICATION: 'true' }).requireEmailVerification).toBe(true);
   });
 
   it('requires https except on loopback, and an origin without path or query', () => {

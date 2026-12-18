@@ -3,7 +3,7 @@ import { TransportError, type ConnectionStatus } from 'whatsapp-mcp';
 import { z } from 'zod';
 import type { HostedAuth } from './auth.js';
 import { MCP_SCOPES, type HostedConfig } from './config.js';
-import { getSettings, listConnectedClients, revokeConnectedClient, setSendEnabled, type AppDb } from './db.js';
+import { deleteUserAccountData, getSettings, listConnectedClients, revokeConnectedClient, setSendEnabled, type AppDb } from './db.js';
 import type { UserLimiters } from './limits.js';
 import { SessionCapacityError, type SessionManager } from './sessions.js';
 
@@ -39,6 +39,7 @@ const PairingBody = z.object({
 });
 const SendingBody = z.object({ enabled: z.boolean() });
 const LogoutBody = z.object({ confirm: z.literal(true) });
+const DeleteAccountBody = z.object({ confirm: z.literal(true) });
 
 const API_BODY_LIMIT = 64 * 1024;
 
@@ -132,6 +133,15 @@ export function createApi(deps: ApiDeps): (request: Request) => Promise<Response
         return json(200, { status });
       }
 
+      if (path === '/api/account' && method === 'DELETE') {
+        const body = DeleteAccountBody.safeParse(await readJson(request, { allowEmpty: true }));
+        if (!body.success) return json(400, { error: 'invalid_argument', message: 'Send {"confirm": true} to delete your account and all of its data' });
+        await sessions.logout(userId);
+        await deleteUserAccountData(db, userId);
+        deps.log(`[${userId}] account deleted`);
+        return json(200, { ok: true }, { 'set-cookie': clearSessionCookies(config.appUrl) });
+      }
+
       if (path === '/api/clients' && method === 'GET') {
         return json(200, { clients: await listConnectedClients(db, userId) });
       }
@@ -178,10 +188,13 @@ class BodyError extends Error {
   }
 }
 
-async function readJson(request: Request): Promise<unknown> {
+async function readJson(request: Request, options: { allowEmpty?: boolean } = {}): Promise<unknown> {
   const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-  if (type !== 'application/json') throw new BodyError(415, 'Content-Type must be application/json');
   const text = await request.text();
+  if (type !== 'application/json') {
+    if (options.allowEmpty && !type && !text.trim()) return {};
+    throw new BodyError(415, 'Content-Type must be application/json');
+  }
   if (Buffer.byteLength(text) > API_BODY_LIMIT) throw new BodyError(413, 'Body too large');
   if (!text) return {};
   try {
@@ -189,6 +202,15 @@ async function readJson(request: Request): Promise<unknown> {
   } catch {
     throw new BodyError(400, 'Body is not valid JSON');
   }
+}
+
+function clearSessionCookies(appUrl: string): string[] {
+  const secure = appUrl.startsWith('https://');
+  const attrs = `Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
+  const names = secure
+    ? ['__Secure-better-auth.session_token', 'better-auth.session_token', '__Secure-better-auth.session_data', 'better-auth.session_data']
+    : ['better-auth.session_token', 'better-auth.session_data'];
+  return names.map((name) => `${name}=; ${attrs}`);
 }
 
 function isSameOrigin(request: Request, appUrl: string): boolean {
@@ -201,9 +223,11 @@ function invalid(error: z.ZodError): Response {
   return json(400, { error: 'invalid_argument', message: error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
 }
 
-function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers },
-  });
+function json(status: number, body: unknown, headers: Record<string, string | string[]> = {}): Response {
+  const responseHeaders = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' });
+  for (const [key, value] of Object.entries(headers)) {
+    if (Array.isArray(value)) for (const item of value) responseHeaders.append(key, item);
+    else responseHeaders.set(key, value);
+  }
+  return new Response(JSON.stringify(body), { status, headers: responseHeaders });
 }

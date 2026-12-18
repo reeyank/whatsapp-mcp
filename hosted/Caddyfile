@@ -1,8 +1,18 @@
 # TLS reverse proxy for the hosted app (compose profile "tls").
-# Caddy obtains and renews certificates for $DOMAIN automatically.
+# Caddy obtains and renews certificates for $DOMAIN automatically (DNS must point here; :80/:443 open).
 # Set APP_URL=https://$DOMAIN and HOSTED_TRUST_PROXY=true in hosted/.env.
+# Validate with: caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 {$DOMAIN} {
 	encode zstd gzip
+	header {
+		# Next.js also sets X-Frame-Options, CSP frame-ancestors, nosniff, and Referrer-Policy on pages.
+		-Strict-Transport-Security
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-X-Powered-By
+	}
 	reverse_proxy app:3000 {
 		# MCP responses may stream (SSE); do not buffer them.
 		flush_interval -1

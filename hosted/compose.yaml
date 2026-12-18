@@ -1,9 +1,14 @@
 # Hosted multi-tenant deployment: Postgres + app (+ optional Caddy for TLS).
-# See docs/hosted-architecture.md#deployment.
+# See docs/hosted-architecture.md#deployment for the full public HTTPS runbook.
 #
-#   cp hosted/.env.example hosted/.env   # fill in secrets
+#   cp hosted/.env.example hosted/.env   # fill in secrets (APP_URL, DOMAIN, BETTER_AUTH_SECRET,
+#                                        # POSTGRES_PASSWORD, SMTP, optional OAuth)
 #   docker compose -f hosted/compose.yaml up -d --build                 # app on 127.0.0.1:3000
 #   docker compose -f hosted/compose.yaml --profile tls up -d --build   # + Caddy on :80/:443 for $DOMAIN
+#
+# Run one app replica only: WhatsApp sessions, rate limits, and the session manager are in-process.
+# HOSTED_TRANSPORT defaults to baileys; fake is only for development, tests, and smoke checks.
+# Back up both volumes (pgdata and userdata) before upgrades; see the deployment docs.
 name: whatsapp-mcp-hosted
 
 services:
@@ -49,6 +54,12 @@ services:
     volumes:
       - userdata:/data
     stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -64,7 +75,7 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     environment:
-      # Required for this profile: the host part of APP_URL.
+      # Required for this profile: the host part of APP_URL (APP_URL=https://$DOMAIN).
       DOMAIN: ${DOMAIN:-}
     ports:
       - "80:80"
@@ -75,12 +86,16 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - app
+      app:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   # Better Auth users, sessions, OAuth clients/tokens, signing keys, app settings.
+  # Back up with pg_dump; restore with pg_restore while the app is stopped.
   pgdata:
-  # Per-user WhatsApp state: users/<id>/{auth/,whatsapp.db}. Secret; back up with care.
+  # Per-user WhatsApp state: users/<id>/{auth/,whatsapp.db}. Secret; back up encrypted with care.
   userdata:
   caddy_data:
   caddy_config:

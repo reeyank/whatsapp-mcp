@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1
 # Hosted multi-tenant image. Build from the repository root:
 #   docker build -f hosted/Dockerfile -t whatsapp-mcp-hosted .
+# Production runbook: docs/hosted-architecture.md#deployment. Requires APP_URL, BETTER_AUTH_SECRET,
+# DATABASE_URL, and PostgreSQL; SMTP is required for password reset/verification in production.
+# Run a single replica per deployment (Baileys sessions and rate limits are in-process).
 FROM node:24-slim AS build
 WORKDIR /repo
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -21,7 +24,8 @@ ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     HOST=0.0.0.0 \
     PORT=3000 \
-    HOSTED_DATA_DIR=/data
+    HOSTED_DATA_DIR=/data \
+    HOSTED_TRANSPORT=baileys
 WORKDIR /app
 COPY --from=build /out ./
 RUN mkdir -p /data /app/.next/cache && chown -R node:node /data /app/.next

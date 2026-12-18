@@ -64,6 +64,75 @@ export async function setSendEnabled(db: AppDb, userId: string, enabled: boolean
   return { sendEnabled: enabled };
 }
 
+/** Whether the Better Auth user still exists (deleted accounts must not accept outstanding JWTs). */
+export async function userExists(db: Kysely<any>, userId: string): Promise<boolean> {
+  const result = await sql<{ id: string }>`select "id" from "user" where "id" = ${userId} limit 1`.execute(db);
+  return result.rows.length > 0;
+}
+
+/**
+ * Revoke every connected MCP/OAuth client for a user: access/refresh tokens and
+ * consent rows. Used after a password reset so offline refresh tokens cannot
+ * outlive the reset. JWTs already issued expire within the access-token TTL.
+ */
+export async function revokeUserOAuthGrants(db: Kysely<any>, userId: string): Promise<void> {
+  await sql`
+    delete from "oauthAccessToken"
+    where "userId" = ${userId}
+       or "sessionId" in (select "id" from "session" where "userId" = ${userId})
+       or "clientId" in (select "clientId" from "oauthClient" where "userId" = ${userId})
+  `.execute(db);
+  await sql`
+    delete from "oauthRefreshToken"
+    where "userId" = ${userId}
+       or "sessionId" in (select "id" from "session" where "userId" = ${userId})
+       or "clientId" in (select "clientId" from "oauthClient" where "userId" = ${userId})
+  `.execute(db);
+  await sql`
+    delete from "oauthConsent"
+    where "userId" = ${userId}
+       or "clientId" in (select "clientId" from "oauthClient" where "userId" = ${userId})
+  `.execute(db);
+}
+
+/**
+ * Delete a user and every per-user record this app and Better Auth own, in one
+ * transaction and safe child-first order. Global OAuth client registrations
+ * (`oauthClient.userId is null`) and JWKS keys are untouched, so other users
+ * keep their connected clients.
+ */
+export async function deleteUserAccountData(db: Kysely<any>, userId: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await sql`
+      delete from "oauthAccessToken"
+      where "userId" = ${userId}
+         or "sessionId" in (select "id" from "session" where "userId" = ${userId})
+         or "clientId" in (select "clientId" from "oauthClient" where "userId" = ${userId})
+    `.execute(trx);
+    await sql`
+      delete from "oauthRefreshToken"
+      where "userId" = ${userId}
+         or "sessionId" in (select "id" from "session" where "userId" = ${userId})
+         or "clientId" in (select "clientId" from "oauthClient" where "userId" = ${userId})
+    `.execute(trx);
+    await sql`
+      delete from "oauthConsent"
+      where "userId" = ${userId}
+         or "clientId" in (select "clientId" from "oauthClient" where "userId" = ${userId})
+    `.execute(trx);
+    await sql`
+      delete from "oauthClientResource"
+      where "clientId" in (select "clientId" from "oauthClient" where "userId" = ${userId})
+    `.execute(trx);
+    await sql`delete from "oauthClient" where "userId" = ${userId}`.execute(trx);
+    await sql`delete from "verification" where "value" = ${userId}`.execute(trx);
+    await sql`delete from "whatsapp_settings" where "user_id" = ${userId}`.execute(trx);
+    await sql`delete from "session" where "userId" = ${userId}`.execute(trx);
+    await sql`delete from "account" where "userId" = ${userId}`.execute(trx);
+    await sql`delete from "user" where "id" = ${userId}`.execute(trx);
+  });
+}
+
 /** Connected MCP/OAuth clients for one user: their consent rows joined to the registered client. */
 export interface ConnectedClient {
   consentId: string;

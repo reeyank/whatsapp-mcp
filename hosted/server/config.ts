@@ -33,7 +33,15 @@ const csv = z
 
 const int = (fallback: number, min: number, max: number) => z.coerce.number().int().min(min).max(max).default(fallback);
 
+const emptyToUndefined = (value: unknown) => (typeof value === 'string' && value.trim() === '' ? undefined : value);
+const optionalText = (trim = true) =>
+  z.preprocess(emptyToUndefined, z.string().transform((value) => (trim ? value.trim() : value)).optional());
+const optionalInt = (min: number, max: number) =>
+  z.preprocess(emptyToUndefined, z.coerce.number().int().min(min).max(max).optional());
+const optionalBool = z.preprocess(emptyToUndefined, z.enum(['true', 'false', '1', '0']).optional());
+
 const HostedEnv = z.object({
+  NODE_ENV: z.string().min(1).default('development'),
   APP_URL: z.string({ error: 'APP_URL is required (e.g. https://wa.example.com)' }).min(1),
   APP_NAME: z.string().min(1).default('WhatsApp MCP'),
   BETTER_AUTH_SECRET: z
@@ -59,6 +67,15 @@ const HostedEnv = z.object({
   HOSTED_SEND_RATE_PER_DAY: int(200, 1, 1_000_000),
   HOSTED_PAIRING_RATE_PER_HOUR: int(10, 1, 10_000),
   HOSTED_ACCESS_TOKEN_TTL_SECONDS: int(900, 60, 86_400),
+  HOSTED_REQUIRE_EMAIL_VERIFICATION: bool(false),
+  HOSTED_SMTP_HOST: optionalText(),
+  HOSTED_SMTP_PORT: optionalInt(1, 65_535),
+  HOSTED_SMTP_SECURE: optionalBool,
+  HOSTED_SMTP_USER: optionalText(),
+  HOSTED_SMTP_PASS: optionalText(false),
+  HOSTED_SMTP_FROM: optionalText(),
+  HOSTED_RESET_PASSWORD_EXPIRES_IN: int(3600, 60, 86_400),
+  HOSTED_VERIFICATION_EXPIRES_IN: int(3600, 60, 86_400),
   GITHUB_CLIENT_ID: z.string().optional(),
   GITHUB_CLIENT_SECRET: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
@@ -68,6 +85,24 @@ const HostedEnv = z.object({
 export interface SocialProviderConfig {
   clientId: string;
   clientSecret: string;
+}
+
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string | null;
+  pass: string | null;
+  from: string;
+}
+
+export interface EmailConfig {
+  /** Null when no SMTP relay is configured. */
+  smtp: SmtpConfig | null;
+  /** Non-production only: log email bodies (including links) instead of sending. */
+  logLinks: boolean;
+  resetTokenTtlSeconds: number;
+  verificationTokenTtlSeconds: number;
 }
 
 export interface HostedLimits {
@@ -80,6 +115,7 @@ export interface HostedLimits {
 }
 
 export interface HostedConfig {
+  nodeEnv: string;
   appName: string;
   /** Public origin, no trailing slash, e.g. https://wa.example.com. */
   appUrl: string;
@@ -102,6 +138,8 @@ export interface HostedConfig {
   dcrEnabled: boolean;
   reconnectOnBoot: boolean;
   accessTokenTtlSeconds: number;
+  requireEmailVerification: boolean;
+  email: EmailConfig;
   limits: HostedLimits;
   github: SocialProviderConfig | null;
   google: SocialProviderConfig | null;
@@ -146,7 +184,14 @@ export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedCo
   }
   const e = parsed.data;
   const appUrl = normalizeAppUrl(e.APP_URL);
+  const smtp = parseSmtpConfig(e);
+  if (e.NODE_ENV === 'production' && e.HOSTED_REQUIRE_EMAIL_VERIFICATION && !smtp) {
+    throw new HostedConfigError(
+      'HOSTED_REQUIRE_EMAIL_VERIFICATION=true requires SMTP in production (set HOSTED_SMTP_HOST, HOSTED_SMTP_FROM and credentials)',
+    );
+  }
   return {
+    nodeEnv: e.NODE_ENV,
     appName: e.APP_NAME,
     appUrl,
     resource: appUrl + MCP_PATH,
@@ -165,6 +210,13 @@ export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedCo
     dcrEnabled: e.HOSTED_DCR_ENABLED,
     reconnectOnBoot: e.HOSTED_RECONNECT_ON_BOOT,
     accessTokenTtlSeconds: e.HOSTED_ACCESS_TOKEN_TTL_SECONDS,
+    requireEmailVerification: e.HOSTED_REQUIRE_EMAIL_VERIFICATION,
+    email: {
+      smtp,
+      logLinks: e.NODE_ENV !== 'production',
+      resetTokenTtlSeconds: e.HOSTED_RESET_PASSWORD_EXPIRES_IN,
+      verificationTokenTtlSeconds: e.HOSTED_VERIFICATION_EXPIRES_IN,
+    },
     limits: {
       maxSessions: e.HOSTED_MAX_SESSIONS,
       mediaMaxBytes: e.HOSTED_MEDIA_MAX_BYTES,
@@ -185,4 +237,25 @@ export function isSignupAllowed(config: Pick<HostedConfig, 'signupEnabled' | 'si
   const normalized = email.trim().toLowerCase();
   const domain = normalized.slice(normalized.lastIndexOf('@'));
   return config.signupAllowlist.some((entry) => entry === normalized || (entry.startsWith('@') && entry === domain));
+}
+
+function parseSmtpConfig(e: z.infer<typeof HostedEnv>): SmtpConfig | null {
+  const host = e.HOSTED_SMTP_HOST;
+  const from = e.HOSTED_SMTP_FROM;
+  const user = e.HOSTED_SMTP_USER;
+  const pass = e.HOSTED_SMTP_PASS;
+  if (!host) {
+    if (from || user || pass) {
+      throw new HostedConfigError('HOSTED_SMTP_HOST is required when HOSTED_SMTP_FROM, HOSTED_SMTP_USER, or HOSTED_SMTP_PASS is set');
+    }
+    return null;
+  }
+  if (!from) throw new HostedConfigError('HOSTED_SMTP_FROM is required when HOSTED_SMTP_HOST is set');
+  if (!from.includes('@')) throw new HostedConfigError('HOSTED_SMTP_FROM must be an email address (optionally with a display name)');
+  if (Boolean(user) !== Boolean(pass)) {
+    throw new HostedConfigError('Set both HOSTED_SMTP_USER and HOSTED_SMTP_PASS, or neither');
+  }
+  const port = e.HOSTED_SMTP_PORT ?? 587;
+  const secure = e.HOSTED_SMTP_SECURE === undefined ? port === 465 : e.HOSTED_SMTP_SECURE === 'true' || e.HOSTED_SMTP_SECURE === '1';
+  return { host, port, secure, user: user ?? null, pass: pass ?? null, from };
 }

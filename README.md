@@ -74,7 +74,20 @@ curl http://127.0.0.1:8787/healthz
 
 ## Hosted multi-tenant version
 
-`hosted/` is a separate workspace package that turns this server into a sign-up product: Better Auth accounts, OAuth 2.1 for MCP clients (CIMD + DCR fallback), one isolated WhatsApp session per user, a dashboard API, and Next.js auth pages. It reuses this package as a library and does not change the standalone server. See [docs/hosted-architecture.md](docs/hosted-architecture.md).
+`hosted/` is a separate workspace package that turns this server into a sign-up product: Better Auth accounts, OAuth 2.1 for MCP clients (CIMD + DCR fallback), one isolated WhatsApp session per user, password reset and optional email verification over SMTP, account deletion, a dashboard API, and Next.js auth pages. It reuses this package as a library and does not change the standalone server. See [docs/hosted-architecture.md](docs/hosted-architecture.md) for the API, configuration, and the full public HTTPS runbook.
+
+Quick production deploy (one host, one app replica, Postgres, Caddy TLS):
+
+```bash
+cp hosted/.env.example hosted/.env && chmod 600 hosted/.env
+# set APP_URL=https://<domain>, DOMAIN=<domain>, BETTER_AUTH_SECRET, POSTGRES_PASSWORD,
+# HOSTED_SMTP_* (required for reset/verification in production), optional GITHUB_*/GOOGLE_* OAuth
+# keep HOSTED_TRANSPORT=baileys for real WhatsApp; fake is only for dev/tests/smoke
+docker compose -f hosted/compose.yaml --profile tls up -d --build
+curl -fsS https://<domain>/healthz
+```
+
+Migrations run at every boot. Back up both the `pgdata` and `userdata` volumes; `userdata` holds linked-device credentials and message stores. Run exactly one `app` replica because WhatsApp sessions and rate limits live in the process.
 
 ## Security
 
