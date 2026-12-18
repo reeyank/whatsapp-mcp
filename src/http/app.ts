@@ -3,6 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { hostHeaderValidation, originValidation, toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, type AuthInfo } from '@modelcontextprotocol/server';
 import type { Config } from '../config.js';
+import type { MessageStore } from '../contract/store.js';
+import { createMediaFetcher, type MediaFetcher } from '../media/fetch.js';
 import { createMcpServer } from '../mcp/server.js';
 import type { WhatsAppTransport } from '../transport/types.js';
 import { SERVER_NAME, SERVER_VERSION } from '../version.js';
@@ -20,21 +22,35 @@ export interface HttpApp {
 }
 
 export interface HttpAppDeps {
-  config: Pick<Config, 'token' | 'host' | 'port' | 'allowedHosts' | 'readOnly'>;
+  config: Pick<Config, 'token' | 'host' | 'port' | 'allowedHosts' | 'readOnly' | 'dataDir' | 'mediaMaxBytes'>;
   transport: WhatsAppTransport;
+  store: MessageStore;
+  /** Defaults to the SSRF-guarded fetcher capped at `config.mediaMaxBytes`. */
+  fetchMedia?: MediaFetcher;
   log?: (message: string) => void;
 }
 
-export function createHttpApp({ config, transport, log = () => {} }: HttpAppDeps): HttpApp {
+/** Request body cap: room for base64 media up to `mediaMaxBytes` plus JSON-RPC overhead, never below the SDK's 4 MiB. */
+export function maxRequestBodySize(mediaMaxBytes: number): number {
+  return Math.max(4 * 1024 * 1024, Math.ceil(mediaMaxBytes / 3) * 4 + 1024 * 1024);
+}
+
+export function createHttpApp({ config, transport, store, fetchMedia, log = () => {} }: HttpAppDeps): HttpApp {
   const allowed = [...new Set([...LOCAL_HOSTNAMES, ...config.allowedHosts])];
   const validateHost = hostHeaderValidation(allowed);
   const validateOrigin = originValidation(allowed);
   const verify = createBearerVerifier(config.token);
+  const fetcher = fetchMedia ?? createMediaFetcher({ maxBytes: config.mediaMaxBytes });
+  const bodyLimit = maxRequestBodySize(config.mediaMaxBytes);
 
-  const mcp = createMcpHandler(() => createMcpServer({ config, transport }), {
+  const mcp = createMcpHandler(() => createMcpServer({ config, transport, store, fetchMedia: fetcher, log }), {
     onerror: (error) => log(`mcp error: ${error.message}`),
+    maxRequestBodySize: bodyLimit,
   });
-  const handleMcp = toNodeHandler(mcp, { onerror: (error) => log(`mcp adapter error: ${error.message}`) });
+  const handleMcp = toNodeHandler(mcp, {
+    onerror: (error) => log(`mcp adapter error: ${error.message}`),
+    maxRequestBodySize: bodyLimit,
+  });
 
   const server = createServer((req, res) => {
     void route(req, res).catch((error: unknown) => {

@@ -168,9 +168,13 @@ describe('chats', () => {
     store.apply({ type: 'chat_update', chatId: ALICE, patch: { unreadCount: 0, pinned: true } });
     expect(all()[0]).toMatchObject({ name: 'Alice', unreadCount: 0, pinned: true, lastMessageAt: at(3) });
     store.apply({ type: 'chat_update', chatId: ALICE, patch: { name: null, mutedUntil: at(100), archived: true } });
-    expect(all()[0]).toMatchObject({ name: null, mutedUntil: at(100), archived: true });
+    expect(all()[0]).toMatchObject({ name: 'Alice', mutedUntil: at(100), archived: true });
+    store.apply({ type: 'chat_update', chatId: ALICE, patch: { name: 'Alice S.' } });
+    expect(all()[0]?.name).toBe('Alice S.');
     store.apply({ type: 'chat_update', chatId: ALICE, patch: { mutedUntil: null, lastMessageAt: at(1) } });
-    expect(all()[0]).toMatchObject({ mutedUntil: null, lastMessageAt: at(1) });
+    expect(all()[0]).toMatchObject({ mutedUntil: null, lastMessageAt: at(3) });
+    store.apply({ type: 'chat_update', chatId: ALICE, patch: { lastMessageAt: at(9) } });
+    expect(all()[0]?.lastMessageAt).toBe(at(9));
   });
 
   it('ignores malformed patch fields and creates unknown chats with an inferred kind', () => {
@@ -805,5 +809,66 @@ describe('attachStore', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toBeInstanceOf(StoreError);
     detach();
+  });
+});
+
+describe('identity merging (LID and phone JID)', () => {
+  const LID = '333333333333333@lid';
+  const all = (q = '') => store.listChats({ query: q || undefined, unreadOnly: false, includeArchived: true, limit: 50 }).items;
+
+  it('folds a LID-keyed contact, chat and messages into the phone JID once the mapping is learned', () => {
+    store.apply({ type: 'contacts', contacts: [contact({ id: LID, lid: LID, pushName: 'Carol' })] });
+    store.apply({ type: 'chats', chats: [chat({ id: LID, unreadCount: 3, lastMessageAt: at(5) })] });
+    store.apply(messages([msg({ id: 'L1', chatId: LID, senderId: LID, text: 'from the lid era', timestamp: at(5) })]));
+    store.apply(
+      messages([msg({ id: 'G1', chatId: GROUP, senderId: LID, text: 'group hello', timestamp: at(6) })]),
+    );
+    expect(store.searchContacts('carol', 5)).toHaveLength(1);
+
+    store.apply({ type: 'contacts', contacts: [contact({ id: ALICE, phoneJid: ALICE, lid: LID, name: 'Carol Saved' })] });
+    store.apply(messages([msg({ id: 'P1', chatId: ALICE, senderId: ALICE, text: 'from the phone era', timestamp: at(7) })]));
+
+    expect(store.searchContacts('carol', 5)).toEqual([
+      { id: ALICE, phoneJid: ALICE, lid: LID, name: 'Carol Saved', pushName: 'Carol', isBusiness: false },
+    ]);
+    expect(store.searchContacts(LID, 5).map((c) => c.id)).toEqual([ALICE]);
+    expect(all().map((c) => c.id)).toEqual([ALICE, GROUP]);
+    expect(all().find((c) => c.id === ALICE)).toMatchObject({ unreadCount: 3, lastMessageAt: at(7), name: 'Carol Saved' });
+    expect(ids(store.listMessages({ chatId: ALICE, limit: 10 }).items)).toEqual(['P1', 'L1']);
+    expect(store.listMessages({ chatId: LID, limit: 10 }).items).toEqual([]);
+    expect(store.getMessage({ chatId: GROUP, messageId: 'G1' })?.message.senderId).toBe(ALICE);
+    expect(ids(store.searchMessages({ query: 'era', limit: 10 }).items.map((r) => r.message))).toEqual(['P1', 'L1']);
+    expect(store.searchMessages({ query: 'era', senderId: ALICE, limit: 10 }).items).toHaveLength(2);
+  });
+
+  it('keeps the phone row when a LID-keyed update arrives later, without duplicating messages', () => {
+    store.apply({ type: 'contacts', contacts: [contact({ id: ALICE, phoneJid: ALICE, lid: LID, name: 'Alice' })] });
+    store.apply(messages([msg({ id: 'X', chatId: ALICE, text: 'same message' })]));
+    store.apply(messages([msg({ id: 'X', chatId: LID, senderId: LID, text: 'same message' })]));
+    store.apply({ type: 'contacts', contacts: [contact({ id: LID, lid: LID, pushName: 'Ali' })] });
+
+    expect(store.searchContacts('ali', 5)).toEqual([
+      { id: ALICE, phoneJid: ALICE, lid: LID, name: 'Alice', pushName: 'Ali', isBusiness: false },
+    ]);
+    expect(ids(store.listMessages({ chatId: ALICE, limit: 10 }).items)).toEqual(['X']);
+    expect(store.searchMessages({ query: 'same', limit: 10 }).items).toHaveLength(1);
+  });
+
+  it('falls back to the contact name for unnamed direct chats', () => {
+    store.apply(messages([msg({ id: 'M', chatId: BOB, senderId: BOB, timestamp: at(1) })]));
+    expect(all()[0]?.name).toBeNull();
+    store.apply({ type: 'contacts', contacts: [contact({ id: BOB, phoneJid: BOB, pushName: 'Bobby' })] });
+    expect(all()[0]?.name).toBe('Bobby');
+    expect(all('bobby').map((c) => c.id)).toEqual([BOB]);
+  });
+
+  it('hides status@broadcast from chat lists and global search unless asked', () => {
+    store.apply(messages([msg({ id: 'S', chatId: 'status@broadcast', senderId: BOB, text: 'story time' })]));
+    expect(all()).toEqual([]);
+    expect(ids(store.listChats({ kind: 'broadcast', unreadOnly: false, includeArchived: true, limit: 5 }).items)).toEqual([
+      'status@broadcast',
+    ]);
+    expect(store.searchMessages({ query: 'story', limit: 5 }).items).toEqual([]);
+    expect(store.searchMessages({ query: 'story', chatId: 'status@broadcast', limit: 5 }).items).toHaveLength(1);
   });
 });

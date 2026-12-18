@@ -38,8 +38,8 @@ export type MediaSource = z.infer<typeof MediaSource>;
 
 /**
  * `access` drives exposure: `send` tools are hidden when the server runs
- * read-only. `wave` marks which tools the current build implements; the rest
- * are registered with their final schemas and return a not-implemented error.
+ * read-only. `implementedInWave` records which delivery wave first defined the
+ * tool's handler; every tool has a handler in this build.
  */
 export interface ToolContract<I extends z.ZodObject = z.ZodObject, O extends z.ZodObject = z.ZodObject> {
   name: string;

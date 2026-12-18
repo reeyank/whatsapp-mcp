@@ -4,12 +4,7 @@ How to run the whatsapp-mcp server on your own Mac, keep it private, pair it wit
 
 One process, `whatsapp-mcp serve`, holds the single WhatsApp linked-device session. It serves MCP over Streamable HTTP at `http://127.0.0.1:8787/mcp` (bearer token required) and an unauthenticated health check at `/healthz`. Clients that only speak stdio use `whatsapp-mcp stdio`, a relay to that HTTP server. Never run a second server against the same data directory.
 
-> **Build status (December 2026).** This page describes the intended Wave 2 setup. What is on `main` today:
->
-> - HTTP server, bearer auth, Host/Origin guards, `/healthz`, the stdio bridge, read-only mode, and the fake transport work.
-> - The Baileys adapter (branch `wave2/baileys-transport`) and SQLite store (branch `wave2/sqlite-store`) are not merged yet. Until the adapter lands, `WHATSAPP_MCP_TRANSPORT=baileys` makes `serve` exit with `The baileys transport is not implemented yet`, and the code default is `fake`. Set `WHATSAPP_MCP_TRANSPORT=fake` in `.env` to try everything else.
-> - Only `whatsapp_get_status` and `whatsapp_start_pairing` have handlers; the other nine tools are listed but return "not implemented yet". The QR image block for pairing is planned, not built.
-> - There is no OAuth. Auth is one static bearer token.
+Everything on this page is implemented: the Baileys transport, the SQLite store, and all 11 MCP tools. Live pairing, history sync, and media transfer against a real account are manual steps (see [First-time pairing](#first-time-pairing)); automated tests use a fake transport and a mocked Baileys socket. Auth is one static bearer token; there is no OAuth.
 
 ## Requirements
 
@@ -32,10 +27,11 @@ chmod 600 .env
 | `WHATSAPP_MCP_HOST` | `127.0.0.1` | Bind address. Compose forces `0.0.0.0` inside the container. |
 | `WHATSAPP_MCP_PORT` | `8787` | Listen port. Compose also uses it as the published host port. |
 | `WHATSAPP_MCP_ALLOWED_HOSTS` | empty | Extra `Host` header names, comma-separated. `localhost`, `127.0.0.1`, and `[::1]` are always allowed. Add tunnel hostnames here. |
-| `WHATSAPP_MCP_TRANSPORT` | `fake` in code; `baileys` in `.env.example` and compose | `baileys` links a real account; `fake` is in-memory for development. |
+| `WHATSAPP_MCP_TRANSPORT` | `baileys` | `baileys` links a real account; `fake` is an in-memory stand-in for development and smoke tests (already "paired", never touches WhatsApp). |
 | `WHATSAPP_MCP_DATA_DIR` | `./data` | Session, database, and media. Compose forces `/data`. |
 | `WHATSAPP_MCP_READ_ONLY` | `false` | `true` removes the send tools from the server entirely. |
-| `WHATSAPP_MCP_URL` | `http://127.0.0.1:8787/mcp` | Used only by `whatsapp-mcp stdio` and `scripts/pair.mjs`. |
+| `WHATSAPP_MCP_MEDIA_MAX_BYTES` | `16777216` (16 MiB) | Largest file `whatsapp_send_media` accepts, from base64 or a URL (1024 to 104857600). The `/mcp` request body limit grows with it. |
+| `WHATSAPP_MCP_URL` | `http://127.0.0.1:8787/mcp` | Used only by `whatsapp-mcp stdio` and `scripts/pair.mjs` (`pnpm pair`). |
 
 ### Generate the token
 
@@ -66,8 +62,13 @@ pnpm start                               # node --env-file-if-exists=.env dist/c
 `pnpm dev` runs the same server from source with reload. The server logs to stderr, for example:
 
 ```text
-[whatsapp-mcp] listening on http://127.0.0.1:8787 (mcp: /mcp, health: /healthz, transport: baileys)
+[whatsapp-mcp] listening on http://127.0.0.1:8787 (mcp: /mcp, health: /healthz, transport: baileys, read-only: false)
+[whatsapp-mcp] whatsapp: connecting
+[whatsapp-mcp] whatsapp: awaiting_pairing
+[whatsapp-mcp] whatsapp: not linked yet; call whatsapp_start_pairing or run scripts/pair.mjs
 ```
+
+Connection state changes are logged; QR payloads and pairing codes never are.
 
 Check it from another terminal:
 
@@ -78,7 +79,7 @@ curl -s -o /dev/null -w '%{http_code}
 ' -X POST http://127.0.0.1:8787/mcp   # 401 without a token
 ```
 
-`whatsapp` in the health response is the connection state: `disconnected`, `connecting`, `awaiting_pairing`, `connected`, or `logged_out`. It never includes names, numbers, or counts.
+`whatsapp` in the health response is the connection state: `disconnected`, `connecting`, `awaiting_pairing`, `connected`, or `logged_out`. It never includes names, numbers, or counts. An unpaired server offers QR codes for about 2½ minutes after start, then settles in `disconnected` (no reconnect loop); `whatsapp_start_pairing` or `pnpm pair` starts a fresh pairing session at any time.
 
 Bare metal resolves `WHATSAPP_MCP_DATA_DIR` against the directory you start in, so `pnpm start` from the repo root keeps state in `<repo>/data` (gitignored). Use an absolute path if you start the server from elsewhere. For a server that survives reboots and logouts, use Docker Compose below.
 
@@ -124,9 +125,9 @@ docker run -d --name whatsapp-mcp --restart unless-stopped   --env-file .env -e 
 | --- | --- | --- |
 | `$WHATSAPP_MCP_DATA_DIR/auth/` | Baileys adapter | Linked-device credentials and Signal keys. Equivalent to a logged-in WhatsApp Web session. |
 | `$WHATSAPP_MCP_DATA_DIR/whatsapp.db` (plus `-wal`, `-shm`) | SQLite store | Synced chats, contacts, and message history, including full-text search. |
-| `$WHATSAPP_MCP_DATA_DIR/media/` | `whatsapp_download_media` | Downloaded attachments too large to return inline. |
+| `$WHATSAPP_MCP_DATA_DIR/media/` | `whatsapp_download_media` | Attachments larger than the call's `maxInlineBytes`, saved as `<chat>_<message>.<ext>` (owner-only files). Safe to delete. |
 
-This is the layout from [architecture.md](architecture.md#data-directory); the adapter and store are the Wave 2 branches, and media saving comes with the tool handlers. `$WHATSAPP_MCP_DATA_DIR` is `<repo>/data` for `pnpm start` from the repo root and `/data` (volume `whatsapp-mcp_whatsapp-data`) under Compose. `.gitignore` and `.dockerignore` exclude `data/`, `auth/`, databases, and QR files.
+This is the layout from [architecture.md](architecture.md#data-directory). The server creates the directory owner-only (0700) and the database file 0600. `$WHATSAPP_MCP_DATA_DIR` is `<repo>/data` for `pnpm start` from the repo root and `/data` (volume `whatsapp-mcp_whatsapp-data`) under Compose. `.gitignore` and `.dockerignore` exclude `data/`, `auth/`, databases, and QR files.
 
 All of it is secret: `auth/` lets anyone impersonate the linked device, and the database is your message history. Back it up only to encrypted storage. Stop the server first so SQLite is consistent:
 
@@ -146,26 +147,28 @@ Losing `auth/` only means pairing again. Losing `whatsapp.db` loses history that
 
 This is a manual step with your phone, and it is the only thing that touches the real account. Automated tests never pair.
 
-1. Start the server with `WHATSAPP_MCP_TRANSPORT=baileys`. `/healthz` reports `"whatsapp":"awaiting_pairing"` when no session is stored.
-2. Run the pairing helper from the repo checkout (it needs `pnpm install` for its MCP client, and works for Docker too because the port is published on the host):
+1. Start the server (`pnpm start` or `docker compose up -d --build`; `WHATSAPP_MCP_TRANSPORT` defaults to `baileys`). With no stored session `/healthz` reports `"whatsapp":"awaiting_pairing"` for the first couple of minutes and `disconnected` after that; either is fine.
+2. Run the pairing helper from the repo checkout (it needs `pnpm install` for its MCP client and QR renderer, and works for Docker too because the port is published on the host):
 
    ```bash
-   # Link with a phone code (easiest from a terminal): digits with country code, no +
-   node --env-file-if-exists=.env scripts/pair.mjs --phone <your-number>
+   # Scan a QR code drawn in the terminal
+   pnpm pair
 
-   # Or scan a QR code; it is drawn in the terminal if qrencode is installed (brew install qrencode)
-   node --env-file-if-exists=.env scripts/pair.mjs
+   # Or link with an 8-character phone code: digits with country code, no +
+   pnpm pair --phone <your-number>
    ```
 
-   The helper calls `whatsapp_get_status` and `whatsapp_start_pairing` over MCP with your token, shows the code or QR, and waits up to 3 minutes (`PAIR_TIMEOUT_SECONDS`) for the phone. It writes nothing to disk. Any MCP client can do the same: ask it to check WhatsApp status and start pairing with a phone code.
-3. On the phone, open WhatsApp > **Linked devices** (Settings on iPhone, the ⋮ menu on Android) > **Link a device**. Scan the QR, or tap **Link with phone number instead** and type the 8-character code.
-4. The helper prints `Connected` and `/healthz` reports `connected`. The session is now in `auth/` and survives restarts and container rebuilds; history sync fills the store over the next minutes.
+   `pnpm pair` is `node --env-file-if-exists=.env scripts/pair.mjs`. The helper calls `whatsapp_get_status` and `whatsapp_start_pairing` over MCP with your token, shows the QR or code, redraws when WhatsApp rotates the QR, starts a fresh session if the old one expired, and waits up to 3 minutes (`PAIR_TIMEOUT_SECONDS`) for the phone. It writes nothing to disk.
 
-QR codes expire quickly; the helper redraws when the server publishes a new one. Never screenshot, save, or commit a QR code or pairing code.
+   Any MCP client can pair too: `whatsapp_start_pairing` with `method: "qr"` returns the QR payload plus a rendered PNG as an MCP `image` content block (Claude Code and Claude Desktop show it inline), and `method: "phone_code"` with `phoneNumber` returns the code. Poll `whatsapp_get_status` until `connected`.
+3. On the phone, open WhatsApp > **Linked devices** (Settings on iPhone, the ⋮ menu on Android) > **Link a device**. Scan the QR, or tap **Link with phone number instead** and type the 8-character code.
+4. The helper prints `Connected` and `/healthz` reports `connected`. The session is now in `auth/` and survives restarts and container rebuilds; history sync fills the store over the next minutes. Check with `whatsapp_list_chats` from a client.
+
+QR codes expire quickly (about 60 seconds for the first, 20 for each refresh); the helper redraws when the server publishes a new one. Never screenshot, save, or commit a QR code or pairing code.
 
 ### Logout and unlinking
 
-- **From the server:** `whatsapp_logout` with `confirm: true` unlinks the device and deletes the stored credentials. Its handler is part of the remaining tool work, so on `main` today it returns "not implemented yet".
+- **From the server:** `whatsapp_logout` with `confirm: true` unlinks the device and deletes `auth/`. Stored messages in `whatsapp.db` and files in `media/` stay; delete them yourself if you want them gone.
 - **From the phone:** Linked devices > tap the device > **Log out**. The adapter sees the logged-out close, moves to `logged_out`, and clears the session; pair again to reconnect.
 - **Stopping the server or container** does not unlink. The device stays linked and resumes on the next start. WhatsApp itself logs out linked devices when the phone has been offline for about 14 days.
 - **Deleting the data directory** forgets the session locally, but the phone still lists the device until you remove it there.
@@ -278,7 +281,11 @@ Then set `WHATSAPP_MCP_ALLOWED_HOSTS=whatsapp-mcp.example.com` and restart the s
 | Symptom | Cause and fix |
 | --- | --- |
 | `config error: WHATSAPP_MCP_TOKEN must be at least 32 characters` | The token is empty or short. Set it in `.env`. Under Compose the container restarts in a loop until you do. |
-| `The baileys transport is not implemented yet` | This build predates the Baileys adapter. Use `WHATSAPP_MCP_TRANSPORT=fake` or a build that includes it. |
+| `/healthz` says `disconnected` with no session | The unpaired QR session timed out. Run `pnpm pair` (or `whatsapp_start_pairing`) to start a new one. |
+| `whatsapp_get_status` shows `lastError` "Another client opened this WhatsApp session" | A second server (or a copied `auth/`) took over the session. Stop the other one, then call `whatsapp_start_pairing` or restart to reconnect. |
+| Tool errors `not_connected:` / `not_paired:` | The account is not linked or the socket is down; check `whatsapp_get_status` and pair if needed. |
+| `media_unavailable:` from `whatsapp_download_media` | WhatsApp no longer serves that file (old media expires) or the message has no stored payload. |
+| `blocked_url:` from `whatsapp_send_media` | URL media is fetched only from public http(s) hosts; loopback, private, link-local, and metadata addresses are refused. Send the bytes as `base64` instead. |
 | `401` from `/mcp` | Missing or wrong token. `WWW-Authenticate` carries `error="invalid_token"` when one was sent. |
 | `403` through a tunnel | The tunnel hostname is not in `WHATSAPP_MCP_ALLOWED_HOSTS`, or the server was not restarted after adding it. |
 | `EADDRINUSE` | Another process has port 8787, often the other run mode. Stop it or change `WHATSAPP_MCP_PORT` (and `WHATSAPP_MCP_URL`). |

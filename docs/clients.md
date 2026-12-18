@@ -98,7 +98,7 @@ The catch is reachability. Anthropic's cloud makes the connection, so the server
 4. Sign-in method: **API key**. Paste the token, and under **Send as** choose **Authorization: Bearer** (Claude adds the `Bearer ` prefix).
 5. Enable it per conversation from the **+** menu > Connectors.
 
-To change the token later, remove the connector and add it again. On a Team or Enterprise plan everyone who uses the connector shares that one token, and with it your WhatsApp account; keep it a personal connector. This route is documented but not yet verified end to end against this server, because no public URL was set up during Wave 2.
+To change the token later, remove the connector and add it again. On a Team or Enterprise plan everyone who uses the connector shares that one token, and with it your WhatsApp account; keep it a personal connector. This route is documented but not yet verified end to end against this server, because no public URL has been set up for it yet.
 
 Without a public URL, use Claude Code or the Claude Desktop local config above.
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: Wave 1 (spine). This document locks the shape of the system; Wave 2 fills in the Baileys adapter, the SQLite store, the remaining tool handlers, hosting, and client docs.
+Status: integrated (Wave 3). The spine (Wave 1), the Baileys adapter, the SQLite store, hosting and client docs (Wave 2), and all 11 tool handlers are wired together in `whatsapp-mcp serve`. Live pairing and media transfer with a real account remain manual checks.
 
 ## Goals
 
@@ -15,7 +15,8 @@ Status: Wave 1 (spine). This document locks the shape of the system; Wave 2 fill
 | Language/runtime | TypeScript (strict), Node >= 24 (`engines`), ESM | Matches Baileys and the MCP SDK; Node 24 is the Docker base. Verified on Node 26 locally too. |
 | MCP | Official TypeScript SDK v2: `@modelcontextprotocol/server`, `@modelcontextprotocol/node`, `@modelcontextprotocol/client` (2.6.x) | v2 is the SDK's stable line and replaces `@modelcontextprotocol/sdk` v1. It serves the 2026-07-28 spec and falls back to stateless 2025-era serving, so older clients still work. |
 | Schemas | zod 4 | Used by the SDK for tool input/output schemas; one definition gives runtime validation, TS types, and JSON Schema. |
-| WhatsApp | Baileys 7 (`baileys` on npm), behind `WhatsAppTransport` | Unofficial WhatsApp Web multi-device protocol; personal number; ban risk accepted. Not yet a dependency (Wave 2 adds it). |
+| WhatsApp | Baileys 7.2.4 (`baileys` on npm, pinned exactly), behind `WhatsAppTransport` | Unofficial WhatsApp Web multi-device protocol; personal number; ban risk accepted. 7.2.2+ is required for GHSA-gr39-hf76-ppfv. |
+| QR rendering | `qrcode` 1.5.4 (pinned) | Renders the pairing QR as a PNG image block in `whatsapp_start_pairing` and in the terminal for `scripts/pair.mjs`, in memory only. |
 | Storage | SQLite through built-in `node:sqlite` (`DatabaseSync`) with FTS5 | No native modules to compile. Verified: FTS5 works on Node 24.24 (Docker image) and Node 26 (Mac). |
 | Tests | vitest | Fast, ESM-native. |
 | Package manager | pnpm 9 (lockfile committed) | |
@@ -43,7 +44,7 @@ flowchart LR
   W -- Baileys socket --> WA[(WhatsApp)]
 ```
 
-- `whatsapp-mcp serve` is the only process that owns the WhatsApp session. It boots the HTTP server, then calls `transport.connect()`.
+- `whatsapp-mcp serve` is the only process that owns the WhatsApp session. `startServer` (`src/serve.ts`) opens the SQLite store at `<dataDir>/whatsapp.db`, builds the transport with a `loadMessage` resolver backed by the store, subscribes the store to transport events (`attachStore`), starts the HTTP app, then calls `transport.connect()`. A failed connect is logged and the server stays up so the owner can pair. SIGINT/SIGTERM close HTTP, then the socket (credentials kept), then the store.
 - `whatsapp-mcp stdio` is a thin bridge: it reads MCP JSON-RPC on stdin and relays it to `WHATSAPP_MCP_URL` with the bearer token. It never opens its own WhatsApp socket, so two clients can never fight over the session. Tested for both protocol eras.
 - `/mcp` is stateless: `createMcpHandler` builds a fresh `McpServer` per request from one factory (`createMcpServer`). Long-lived state lives in the transport and store, which are process singletons injected into the factory.
 
@@ -66,7 +67,8 @@ Every request first passes a Host-header allowlist (DNS rebinding guard; 403 on 
 - `WHATSAPP_MCP_READ_ONLY=true` removes the `send` tools from the server entirely (they are not listed).
 - Pairing and logout are reachable by anyone holding the token. The token is equivalent to full control of the linked account; treat it like a password.
 - `stdio` is trusted by process boundary; the bridge holds the token from its environment.
-- Not in scope yet: OAuth (needed for clients that only accept OAuth-protected remote servers, such as claude.ai custom connectors). Wave 2 decides whether to add it.
+- No OAuth. claude.ai custom connectors accept a static bearer through their "API key" sign-in (they still need a public HTTPS URL); see [clients.md](clients.md).
+- The `/mcp` request body limit is raised from the SDK's 4 MiB to fit base64 media up to `WHATSAPP_MCP_MEDIA_MAX_BYTES`.
 
 ## Transport seam
 
@@ -90,17 +92,26 @@ Rules:
 - Adapter errors are `TransportError` with a fixed `code` (`not_connected`, `not_paired`, `already_paired`, `not_found`, `media_unavailable`, `rate_limited`, `unsupported`, `internal`). Tool handlers turn them into `isError` tool results.
 - `FakeWhatsAppTransport` (`src/transport/fake.ts`) implements the full interface in memory, plus test hooks `completePairing()`, `receive()`, `upsertChats()`, and the `sent` log.
 
-## Store (Wave 2)
+## Store
 
-`src/contract/store.ts` defines `MessageStore`: `apply(event)` is the only write path; reads are `listChats`, `searchContacts`, `listMessages`, `searchMessages`, `getMessage`, `getContext`. Cursors are opaque strings (suggested: base64url of `timestamp|id`).
+`src/contract/store.ts` defines `MessageStore`: `apply(event)` is the only write path; reads are `listChats`, `searchContacts`, `listMessages`, `searchMessages`, `getMessage`, `getContext`. `SqliteMessageStore` (`src/store/sqlite.ts`) implements it on `node:sqlite` with FTS5. Cursors are opaque base64url JSON tagged per query, so a cursor from one tool is rejected (`invalid_cursor`) by another.
 
-Proposed SQLite layout under `$WHATSAPP_MCP_DATA_DIR/whatsapp.db` (WAL mode):
+Layout of `$WHATSAPP_MCP_DATA_DIR/whatsapp.db` (WAL mode, file 0600, directory 0700):
 
-- `chats(id PK, kind, name, unread_count, last_message_at, archived, pinned, muted_until)`
-- `contacts(id PK, phone_jid, lid, name, push_name, is_business)` plus an index on `lid` and `phone_jid` (Baileys 7 addresses people by LID; keep the LID/phone mapping it reports)
-- `messages(chat_id, id, sender_id, sender_name, from_me, ts, kind, text, media_json, quoted_id, status, edited_at, deleted, raw, PRIMARY KEY(chat_id, id))`, index `(chat_id, ts DESC)`
-- `messages_fts` FTS5 external-content table over `text`, kept in sync by triggers
-- `schema_version` for migrations
+- `chats(id PK, kind, name, unread_count, last_message_at, archived, pinned, muted_until, search_key)`
+- `contacts(id PK, phone_jid, lid, name, push_name, is_business, name_fold, push_fold, search_key, digits)`, indexed on `lid` and `phone_jid`
+- `messages(pk INTEGER PK, chat_id, id, sender_id, sender_name, from_me, ts, kind, text, media_json, quoted_id, status, edited_at, deleted, raw, UNIQUE(chat_id, id))`, indexed on `(chat_id, ts, id)`, `(ts, chat_id, id)`, `(sender_id, ts)`
+- `messages_fts` FTS5 external-content table over `text` (`unicode61 remove_diacritics 2`), keyed by `messages.pk` and kept in sync by triggers
+- `schema_version` for migrations; a database from a newer build is refused (`unsupported_schema`)
+
+Timestamps are stored as integer epoch milliseconds and read back as UTC ISO strings. The explicit `pk` keeps FTS rowids stable across `VACUUM`.
+
+Merge rules (the adapter emits sparse, partial objects):
+
+- Messages upsert by `(chat_id, id)`; replays never undo newer knowledge (status only moves forward, edits and `deleted` are sticky, null `raw`/`media` keep stored values).
+- Chat names are never wiped by null or empty names (bulk `chats` or `chat_update`), and `lastMessageAt` never moves backwards. Direct chats without a name of their own show the contact's saved name, then push name.
+- Contact fields merge with nulls never erasing known values. Rows that share a LID or phone JID are folded into one row keyed by the phone JID when one is known (the adapter's canonical id), and the retired LID's direct chat and messages, plus messages it authored in groups, move to that id.
+- `status@broadcast` (status updates) is stored, but hidden from `listChats` unless `kind: "broadcast"` is requested and from `searchMessages` unless `chatId` names it.
 
 ## Data directory
 
@@ -108,7 +119,7 @@ Proposed SQLite layout under `$WHATSAPP_MCP_DATA_DIR/whatsapp.db` (WAL mode):
 $WHATSAPP_MCP_DATA_DIR/        (default ./data, /data in Docker)
   auth/                        Baileys multi-file auth state (secret)
   whatsapp.db                  SQLite store (personal data)
-  media/                       downloaded media too large to inline
+  media/                       downloaded media larger than maxInlineBytes (<chat>_<message>.<ext>, 0600)
 ```
 
 All of it is gitignored and dockerignored. Treat the directory as secret.
@@ -121,16 +132,23 @@ All of it is gitignored and dockerignored. Treat the directory as secret.
 | `WHATSAPP_MCP_HOST` | `127.0.0.1` (`0.0.0.0` in Docker) | serve |
 | `WHATSAPP_MCP_PORT` | `8787` | serve |
 | `WHATSAPP_MCP_ALLOWED_HOSTS` | empty (localhost names always allowed) | serve |
-| `WHATSAPP_MCP_TRANSPORT` | `fake` | serve |
+| `WHATSAPP_MCP_TRANSPORT` | `baileys` (`fake` for dev/tests) | serve |
 | `WHATSAPP_MCP_DATA_DIR` | `./data` | serve |
 | `WHATSAPP_MCP_READ_ONLY` | `false` | serve |
+| `WHATSAPP_MCP_MEDIA_MAX_BYTES` | `16777216` (16 MiB) | serve (`whatsapp_send_media` limit) |
 | `WHATSAPP_MCP_URL` | `http://127.0.0.1:8787/mcp` | stdio |
 
-`WHATSAPP_MCP_TRANSPORT` defaults to `fake` while the Baileys adapter does not exist; selecting `baileys` currently fails fast with a clear error. Wave 2 flips the default once the adapter lands.
+`WHATSAPP_MCP_TRANSPORT` defaults to `baileys`. An unpaired server starts a QR session at boot (about 160 seconds of QR codes, then `disconnected`, no loop); `whatsapp_start_pairing` calls `connect()` (QR) or `requestPairingCode()` again to start a fresh one. `fake` is an already-paired in-memory transport for development and container smoke tests.
 
 ## Tool contract
 
-See [contract.md](contract.md). The code in `src/contract/tools.ts` is the source of truth; every planned tool is registered with its final schemas today, and unimplemented ones return `isError: true` ("not implemented yet in this build").
+See [contract.md](contract.md). The code in `src/contract/tools.ts` is the source of truth; `src/mcp/server.ts` implements every tool (registering a contract without a handler is a startup error). Handlers read from the store and act through the transport. `TransportError`, `StoreError`, `MediaFetchError`, and handler validation failures become `isError: true` results with `<code>: <message>` text; anything else becomes `internal: <message>` and is logged.
+
+Media safety:
+
+- `whatsapp_send_media` URL sources are fetched by `src/media/fetch.ts`: http/https only, no credentials in the URL, every hop (up to 5 redirects) resolved once and refused if any address is loopback, private, CGNAT, link-local (including 169.254.169.254), multicast, reserved, IPv4-mapped/compatible, NAT64, 6to4, or Teredo; the socket connects to exactly the vetted address (no second DNS lookup), the body is capped at `WHATSAPP_MCP_MEDIA_MAX_BYTES`, and the whole fetch at 30 seconds.
+- MIME type must match `kind` (`image/*`, `video/*`, `audio/*` for audio and voice, `image/webp` for stickers, anything for documents).
+- `whatsapp_download_media` never returns the raw `WAMessage`; files over `maxInlineBytes` are written to `<dataDir>/media/` with ids reduced to `[A-Za-z0-9._-]`.
 
 ## Decisions log
 
@@ -141,10 +159,17 @@ See [contract.md](contract.md). The code in `src/contract/tools.ts` is the sourc
 5. Tool names are `whatsapp_<verb>_<noun>` snake_case; ids are JIDs and per-chat message ids; timestamps are ISO-8601 strings.
 6. Send tools are hidden, not just refused, in read-only mode.
 7. Baileys is not installed in Wave 1; the seam and fake prove the shape first.
+8. Wave 3: `baileys` is the default transport; `fake` stays for tests and smoke runs.
+9. The store, not the adapter, owns history; the adapter resolves quoted/retried messages outside its 1,000-message cache through `loadMessage` backed by `store.getMessage(ref).raw`.
+10. Contacts that share a LID or phone JID are merged in the store (phone JID wins), and the LID-era chat and messages move with them, so tools never show the same person twice.
+11. The pairing QR is rendered to PNG in memory and returned as an MCP `image` block next to the JSON; QR payloads and codes are never logged or written to disk.
+12. URL media is fetched server-side with SSRF guards rather than refused, because clients often only have a URL; base64 remains the way to send local files.
 
 ## Testing
 
-- Unit: config, bearer verification, fake transport.
-- Smoke (`test/http.smoke.test.ts`): boots the real HTTP app on an ephemeral port with the fake transport; health, 401s, Host guard, MCP over both protocol eras, full tool listing equals the contract, pairing flow, read-only mode.
-- Bridge (`test/stdio-bridge.test.ts`): in-memory client through the bridge to the HTTP server, both eras, and auth failure surfacing.
-- Live pairing with a real phone is a manual step only (Wave 2 documents it); automated tests never use Baileys.
+- Unit: config, bearer verification, fake transport, Baileys mapping helpers, SQLite store (merge rules, cursors, FTS, LID merging), URL fetch guards (`test/media-fetch.test.ts`: address policy, redirects, DNS pinning, size cap, timeout).
+- Baileys adapter (`test/baileys-transport.test.ts`): a fake socket drives pairing, reconnects, events, sends, and downloads with no network.
+- Tools (`test/tools.test.ts`): all 11 tools through a real MCP client over HTTP in both protocol eras, against the fake transport and an in-memory store: receive, list, search, context, cursors, QR image block, phone code, logout confirm, read-only hiding, send text/media, download inline and to disk, path safety, error mapping.
+- Wiring (`test/serve.test.ts`): `startServer` with a temp data dir; Baileys + store + MCP with a mocked socket (QR pairing, re-arming an expired session, replies quoting a stored raw message, media download from the stored payload); and the CLI process (`serve` with the fake transport, SIGTERM exit 0).
+- Smoke (`test/http.smoke.test.ts`) and bridge (`test/stdio-bridge.test.ts`) as before.
+- Live pairing, history sync, and media against a real phone are manual steps only ([hosting.md](hosting.md#first-time-pairing)); automated tests never contact WhatsApp.

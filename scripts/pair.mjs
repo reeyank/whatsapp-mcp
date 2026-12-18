@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Link the running server to WhatsApp from a terminal. See docs/hosting.md#first-time-pairing.
 //
-//   node --env-file-if-exists=.env scripts/pair.mjs                 # QR (rendered with qrencode if installed)
-//   node --env-file-if-exists=.env scripts/pair.mjs --phone 15551234567   # 8-character phone code
+//   pnpm pair                          # QR code drawn in the terminal
+//   pnpm pair --phone 15551234567      # 8-character code to type on the phone instead
 //
 // Talks to WHATSAPP_MCP_URL with WHATSAPP_MCP_TOKEN through the normal MCP tools. Writes nothing to disk.
-import { spawnSync } from 'node:child_process';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import QRCode from 'qrcode';
 
 const url = new URL(process.env.WHATSAPP_MCP_URL ?? 'http://127.0.0.1:8787/mcp');
 const token = process.env.WHATSAPP_MCP_TOKEN;
@@ -26,13 +26,14 @@ const call = async (name, args = {}) => {
   if (result.isError) fail(`${name}: ${result.content?.map((c) => c.text).join(' ')}`);
   return result.structuredContent;
 };
+const start = () => call('whatsapp_start_pairing', phoneNumber ? { method: 'phone_code', phoneNumber } : { method: 'qr' });
 
 let { status } = await call('whatsapp_get_status');
 if (status.state === 'connected') done(status);
 
-const started = await call('whatsapp_start_pairing', phoneNumber ? { method: 'phone_code', phoneNumber } : { method: 'qr' });
+const started = await start();
 if (!started.challenge) done(started.status);
-let shown = show(started.challenge);
+let shown = await show(started.challenge);
 
 const deadline = Date.now() + timeoutMs;
 while (Date.now() < deadline) {
@@ -40,20 +41,27 @@ while (Date.now() < deadline) {
   ({ status } = await call('whatsapp_get_status'));
   if (status.state === 'connected') done(status);
   if (status.state === 'logged_out') fail(`pairing ended: ${status.lastError ?? 'logged out'}`);
-  if (status.pairing && challengeKey(status.pairing) !== shown) shown = show(status.pairing);
+  if (status.state === 'disconnected') {
+    // The unpaired session gave up (QR codes ran out). Start a fresh one.
+    log(`session expired (${status.lastError ?? 'disconnected'}); requesting a new challenge`);
+    const again = await start();
+    if (!again.challenge) {
+      if (again.status.state === 'connected') done(again.status);
+      continue;
+    }
+    shown = await show(again.challenge);
+    continue;
+  }
+  if (status.pairing && challengeKey(status.pairing) !== shown) shown = await show(status.pairing);
 }
 fail('timed out waiting for the phone to link; run the script again');
 
-function show(challenge) {
+async function show(challenge) {
   if (challenge.method === 'phone_code') {
     log(`Pairing code: ${challenge.code}  (expires ${challenge.expiresAt})`);
     log('On the phone: WhatsApp > Settings > Linked devices > Link a device > Link with phone number instead.');
   } else {
-    const rendered = spawnSync('qrencode', ['-t', 'ANSIUTF8'], { input: challenge.qr, stdio: ['pipe', 'inherit', 'ignore'] });
-    if (rendered.status !== 0) {
-      log('Install qrencode (brew install qrencode) to draw the QR here, or rerun with --phone <number>.');
-      log(`Raw QR payload: ${challenge.qr}`);
-    }
+    process.stderr.write(await QRCode.toString(challenge.qr, { type: 'terminal', small: true, errorCorrectionLevel: 'M' }));
     log(`Scan with WhatsApp > Settings > Linked devices > Link a device (expires ${challenge.expiresAt}).`);
   }
   log('Waiting for the phone...');

@@ -1,28 +1,22 @@
 #!/usr/bin/env node
-import { mkdirSync } from 'node:fs';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { ConfigError, loadBridgeConfig, loadConfig } from './config.js';
-import { createHttpApp, MCP_PATH, HEALTH_PATH } from './http/app.js';
+import { HEALTH_PATH, MCP_PATH } from './http/app.js';
+import { startServer } from './serve.js';
 import { bridgeTransports } from './stdio/bridge.js';
-import { createTransport } from './transport/index.js';
 
 const log = (message: string) => process.stderr.write(`[whatsapp-mcp] ${message}\n`);
 
 async function serve(): Promise<void> {
   const config = loadConfig();
-  mkdirSync(config.dataDir, { recursive: true });
-  const transport = createTransport(config);
-  const app = createHttpApp({ config, transport, log });
-  const address = await app.listen();
-  await transport.connect();
-  const base = `http://${address.family === 'IPv6' ? `[${address.address}]` : address.address}:${address.port}`;
-  log(`listening on ${base} (mcp: ${MCP_PATH}, health: ${HEALTH_PATH}, transport: ${transport.kind})`);
+  const running = await startServer(config, { log });
 
   const shutdown = async (signal: string) => {
     log(`received ${signal}, shutting down`);
-    await transport.disconnect().catch(() => {});
-    await app.close().catch(() => {});
+    const force = setTimeout(() => process.exit(1), 10_000);
+    force.unref();
+    await running.close();
     process.exit(0);
   };
   process.once('SIGINT', () => void shutdown('SIGINT'));

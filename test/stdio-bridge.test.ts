@@ -10,7 +10,7 @@ describe('stdio bridge', () => {
 
   afterEach(async () => {
     await bridge?.close();
-    await running?.app.close();
+    await running?.close();
   });
 
   for (const mode of ['legacy', 'auto'] as const) {

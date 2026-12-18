@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadBridgeConfig, loadConfig } from '../src/config.js';
 import { createBearerVerifier } from '../src/http/auth.js';
@@ -12,7 +13,15 @@ describe('loadConfig', () => {
 
   it('applies safe defaults', () => {
     const config = loadConfig({ WHATSAPP_MCP_TOKEN: token });
-    expect(config).toMatchObject({ host: '127.0.0.1', port: 8787, transport: 'fake', readOnly: false, allowedHosts: [] });
+    expect(config).toMatchObject({
+      host: '127.0.0.1',
+      port: 8787,
+      transport: 'baileys',
+      readOnly: false,
+      allowedHosts: [],
+      mediaMaxBytes: 16 * 1024 * 1024,
+    });
+    expect(config.dataDir).toBe(resolve('./data'));
   });
 
   it('parses overrides', () => {
@@ -21,14 +30,21 @@ describe('loadConfig', () => {
       WHATSAPP_MCP_PORT: '9000',
       WHATSAPP_MCP_ALLOWED_HOSTS: 'Mac.tailnet.ts.net, mcp.example.com',
       WHATSAPP_MCP_READ_ONLY: 'true',
-      WHATSAPP_MCP_TRANSPORT: 'baileys',
+      WHATSAPP_MCP_TRANSPORT: 'fake',
+      WHATSAPP_MCP_MEDIA_MAX_BYTES: '1048576',
     });
     expect(config).toMatchObject({
       port: 9000,
       readOnly: true,
-      transport: 'baileys',
+      transport: 'fake',
+      mediaMaxBytes: 1_048_576,
       allowedHosts: ['mac.tailnet.ts.net', 'mcp.example.com'],
     });
+  });
+
+  it('rejects unknown transports and out-of-range media limits', () => {
+    expect(() => loadConfig({ WHATSAPP_MCP_TOKEN: token, WHATSAPP_MCP_TRANSPORT: 'web' })).toThrow(ConfigError);
+    expect(() => loadConfig({ WHATSAPP_MCP_TOKEN: token, WHATSAPP_MCP_MEDIA_MAX_BYTES: '10' })).toThrow(/at least 1024/);
   });
 
   it('validates the bridge config', () => {
