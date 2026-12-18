@@ -33,6 +33,11 @@ export interface ServerDeps {
   /** Downloads `source.type = "url"` media for whatsapp_send_media (SSRF-guarded in production). */
   fetchMedia: MediaFetcher;
   pairingWaitMs?: number;
+  /**
+   * Write media larger than `maxInlineBytes` under `<dataDir>/media` and return its path (default).
+   * Multi-tenant hosts set this to false: a server path means nothing to a remote client.
+   */
+  saveMediaToDisk?: boolean;
   log?: (message: string) => void;
 }
 
@@ -171,6 +176,12 @@ export function createMcpServer(deps: ServerDeps): McpServer {
         ctx.addContent({ type: 'image', data: dataBase64, mimeType: essence });
       }
       return { media, inline: true, dataBase64, savedPath: null };
+    }
+    if (deps.saveMediaToDisk === false) {
+      throw new ToolFailure(
+        'media_unavailable',
+        `Media is ${file.data.byteLength} bytes, above maxInlineBytes (${input.maxInlineBytes}); retry with a larger maxInlineBytes`,
+      );
     }
     const savedPath = await saveMediaFile(config.dataDir, ref, mimeType, file.fileName ?? info.fileName, file.data);
     return { media, inline: false, dataBase64: null, savedPath };

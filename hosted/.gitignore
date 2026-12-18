@@ -1,0 +1,7 @@
+.next/
+dist/
+next-env.d.ts
+data/
+.env
+.env.*
+!.env.example

@@ -1,0 +1,54 @@
+{
+  "name": "@whatsapp-mcp/hosted",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-tenant hosted WhatsApp MCP: Better Auth OAuth, per-user WhatsApp sessions, Next.js UI",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist",
+    ".next",
+    "public",
+    "next.config.ts"
+  ],
+  "scripts": {
+    "dev": "NODE_ENV=development tsx --env-file-if-exists=.env server/main.ts",
+    "build": "next build && tsc -p tsconfig.server.json",
+    "start": "NODE_ENV=production node --env-file-if-exists=.env dist/server/main.js",
+    "migrate": "node --env-file-if-exists=.env dist/server/migrate.js",
+    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "verify": "pnpm typecheck && pnpm test && pnpm build"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.31",
+    "@better-auth/mcp": "1.7.31",
+    "@better-auth/oauth-provider": "1.7.31",
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "better-auth": "1.7.31",
+    "kysely": "^0.29.10",
+    "next": "16.5.3",
+    "pg": "^8.23.1",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "whatsapp-mcp": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^24",
+    "@types/pg": "^8.23.0",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

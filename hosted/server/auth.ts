@@ -1,0 +1,104 @@
+import { cimd } from '@better-auth/cimd';
+import { fetchClientMetadataResource } from '@better-auth/cimd/node';
+import { mcp } from '@better-auth/mcp';
+import type { ClientMetadataResourceFetch } from '@better-auth/oauth-provider';
+import { betterAuth, type BetterAuthOptions } from 'better-auth';
+import { APIError } from 'better-auth/api';
+import { getMigrations } from 'better-auth/db/migration';
+import { jwt } from 'better-auth/plugins';
+import type { Dialect } from 'kysely';
+import { AUTH_BASE_PATH, isSignupAllowed, OAUTH_SCOPES, type HostedConfig } from './config.js';
+
+export const LOGIN_PAGE = '/sign-in';
+export const SIGNUP_PAGE = '/sign-up';
+export const CONSENT_PAGE = '/consent';
+
+export interface AuthDeps {
+  dialect: Dialect;
+  /**
+   * Transport for Client ID Metadata Documents. Defaults to Better Auth's
+   * SSRF-hardened Node transport (public addresses only, pinned DNS, no
+   * redirects). Tests inject a stub.
+   */
+  fetchClientMetadata?: ClientMetadataResourceFetch;
+}
+
+/**
+ * Better Auth configuration: email/password (+ optional GitHub/Google), the
+ * MCP OAuth 2.1 authorization server bound to `<APP_URL>/mcp`, CIMD client
+ * discovery (MCP 2026-07-28), and an explicit DCR fallback for older clients.
+ */
+export function buildAuthOptions(config: HostedConfig, deps: AuthDeps) {
+  const socialProviders: NonNullable<BetterAuthOptions['socialProviders']> = {};
+  if (config.github) socialProviders.github = { clientId: config.github.clientId, clientSecret: config.github.clientSecret };
+  if (config.google) socialProviders.google = { clientId: config.google.clientId, clientSecret: config.google.clientSecret };
+
+  return {
+    appName: config.appName,
+    baseURL: config.appUrl,
+    basePath: AUTH_BASE_PATH,
+    secret: config.authSecret,
+    database: { dialect: deps.dialect, type: 'postgres' as const },
+    trustedOrigins: [config.appUrl],
+    emailAndPassword: { enabled: true, minPasswordLength: 10, maxPasswordLength: 128, autoSignIn: true },
+    socialProviders,
+    // The JWT plugin's session-JWT route would mint tokens with the access-token key: never expose it.
+    disabledPaths: ['/token'],
+    rateLimit: {
+      enabled: true,
+      window: 60,
+      max: 100,
+      storage: 'memory' as const,
+      customRules: {
+        '/sign-in/email': { window: 60, max: 10 },
+        '/sign-up/email': { window: 3600, max: 20 },
+        '/oauth2/register': { window: 3600, max: 30 },
+      },
+    },
+    advanced: {
+      useSecureCookies: config.appUrl.startsWith('https://'),
+      ipAddress: config.trustProxy ? { ipAddressHeaders: ['x-forwarded-for'] } : { ipAddressHeaders: [] },
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user: { email: string }) => {
+            if (!isSignupAllowed(config, user.email)) {
+              throw new APIError('FORBIDDEN', { message: 'Sign-ups are closed for this email address' });
+            }
+          },
+        },
+      },
+    },
+    plugins: [
+      jwt({ disableSettingJwtHeader: true, jwt: { issuer: config.appUrl } }),
+      mcp({
+        loginPage: LOGIN_PAGE,
+        consentPage: CONSENT_PAGE,
+        signup: { page: SIGNUP_PAGE },
+        resource: config.resource,
+        scopes: [...OAUTH_SCOPES],
+        accessTokenExpiresIn: config.accessTokenTtlSeconds,
+        allowDynamicClientRegistration: config.dcrEnabled,
+        allowUnauthenticatedClientRegistration: config.dcrEnabled,
+        clientRegistrationDefaultApplicationType: 'infer',
+      }),
+      cimd({
+        fetchClientMetadataResource: deps.fetchClientMetadata ?? fetchClientMetadataResource,
+        metadataProfile: 'mcp-2026-07-28',
+      }),
+    ],
+  } satisfies BetterAuthOptions;
+}
+
+export function createAuth(config: HostedConfig, deps: AuthDeps) {
+  return betterAuth(buildAuthOptions(config, deps));
+}
+
+export type HostedAuth = ReturnType<typeof createAuth>;
+
+/** Create or update Better Auth's tables (user, session, jwks, oauth*). Idempotent. */
+export async function migrateAuth(config: HostedConfig, deps: AuthDeps): Promise<void> {
+  const migrations = await getMigrations(buildAuthOptions(config, deps));
+  await migrations.runMigrations();
+}
