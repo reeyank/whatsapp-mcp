@@ -1,0 +1,49 @@
+# Single-container self-hosted deployment. See docs/hosting.md.
+#
+#   cp .env.example .env   # set WHATSAPP_MCP_TOKEN (openssl rand -hex 32)
+#   docker compose up -d --build
+#   curl http://127.0.0.1:8787/healthz
+#
+# The port is published on 127.0.0.1 only. Reach it remotely through
+# Tailscale Serve or a Cloudflare Tunnel, never by binding 0.0.0.0 on the host.
+name: whatsapp-mcp
+
+services:
+  whatsapp-mcp:
+    build: .
+    image: whatsapp-mcp:local
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      # Container-side values that must not follow a bare-metal .env.
+      WHATSAPP_MCP_HOST: 0.0.0.0
+      WHATSAPP_MCP_PORT: "8787"
+      WHATSAPP_MCP_DATA_DIR: /data
+      WHATSAPP_MCP_TRANSPORT: ${WHATSAPP_MCP_TRANSPORT:-baileys}
+      WHATSAPP_MCP_READ_ONLY: ${WHATSAPP_MCP_READ_ONLY:-false}
+    ports:
+      - "127.0.0.1:${WHATSAPP_MCP_PORT:-8787}:8787"
+    volumes:
+      - whatsapp-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  # Holds auth/ (the linked-device session), whatsapp.db, and media/. Secret.
+  whatsapp-data:
