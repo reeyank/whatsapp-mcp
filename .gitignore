@@ -1,0 +1,23 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# secrets and local config
+.env
+.env.*
+!.env.example
+
+# WhatsApp session state, QR codes, and message data: never commit
+auth/
+data/
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db
+*.db-*
+qr*.png
+qr*.txt
+
+.DS_Store
+*.log
