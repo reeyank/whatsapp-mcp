@@ -1,0 +1,4 @@
+# The root package is the standalone self-hosted server (CLI, Docker image).
+# hosted/ is the multi-tenant web product built on top of it. See docs/hosted-architecture.md.
+packages:
+  - hosted

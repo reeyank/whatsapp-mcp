@@ -72,6 +72,10 @@ curl http://127.0.0.1:8787/healthz
 
 [compose.yaml](compose.yaml) publishes the port on `127.0.0.1` only, keeps the session and database in the `whatsapp-mcp_whatsapp-data` volume at `/data`, restarts unless stopped, and health-checks `/healthz`. The container binds `0.0.0.0` internally; the host side stays private. For access from other machines use Tailscale Serve (or Funnel / Cloudflare Tunnel for cloud clients) as described in [hosting.md](docs/hosting.md#remote-access).
 
+## Hosted multi-tenant version
+
+`hosted/` is a separate workspace package that turns this server into a sign-up product: Better Auth accounts, OAuth 2.1 for MCP clients (CIMD + DCR fallback), one isolated WhatsApp session per user, a dashboard API, and Next.js auth pages. It reuses this package as a library and does not change the standalone server. See [docs/hosted-architecture.md](docs/hosted-architecture.md).
+
 ## Security
 
 - **The token is full control of the WhatsApp account**: reading chats, sending as you, pairing, and logout. Generate it with `openssl rand -hex 32`, keep it in `.env` (mode 600) and environment variables, and rotate it if it leaks.

@@ -1,0 +1,188 @@
+import { resolve } from 'node:path';
+import { z } from 'zod';
+
+/** OAuth scopes this server understands. `whatsapp:send` is also gated by the per-user sending switch. */
+export const SCOPE_READ = 'whatsapp:read';
+export const SCOPE_SEND = 'whatsapp:send';
+export const MCP_SCOPES = [SCOPE_READ, SCOPE_SEND] as const;
+export const OAUTH_SCOPES = ['openid', 'profile', 'email', 'offline_access', ...MCP_SCOPES] as const;
+
+export const HOSTED_VERSION = '0.1.0';
+
+export const AUTH_BASE_PATH = '/api/auth';
+export const MCP_PATH = '/mcp';
+export const HEALTH_PATH = '/healthz';
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+const bool = (fallback: boolean) =>
+  z
+    .enum(['true', 'false', '1', '0', ''])
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? fallback : value === 'true' || value === '1'));
+
+const csv = z
+  .string()
+  .optional()
+  .transform((value) =>
+    (value ?? '')
+      .split(',')
+      .map((part) => part.trim().toLowerCase())
+      .filter(Boolean),
+  );
+
+const int = (fallback: number, min: number, max: number) => z.coerce.number().int().min(min).max(max).default(fallback);
+
+const HostedEnv = z.object({
+  APP_URL: z.string({ error: 'APP_URL is required (e.g. https://wa.example.com)' }).min(1),
+  APP_NAME: z.string().min(1).default('WhatsApp MCP'),
+  BETTER_AUTH_SECRET: z
+    .string({ error: 'BETTER_AUTH_SECRET is required (generate one with: openssl rand -base64 48)' })
+    .min(32, 'BETTER_AUTH_SECRET must be at least 32 characters'),
+  DATABASE_URL: z.string({ error: 'DATABASE_URL is required (postgres://user:pass@host:5432/db)' }).min(1),
+  DATABASE_POOL_MAX: int(10, 1, 200),
+  HOST: z.string().min(1).default('127.0.0.1'),
+  PORT: int(3000, 0, 65535),
+  HOSTED_DATA_DIR: z.string().min(1).default('./data'),
+  HOSTED_TRANSPORT: z.enum(['baileys', 'fake']).default('baileys'),
+  HOSTED_ALLOWED_HOSTS: csv,
+  HOSTED_TRUST_PROXY: bool(false),
+  HOSTED_SERVE_UI: bool(true),
+  HOSTED_SIGNUP_ENABLED: bool(true),
+  HOSTED_SIGNUP_ALLOWLIST: csv,
+  HOSTED_DCR_ENABLED: bool(true),
+  HOSTED_RECONNECT_ON_BOOT: bool(true),
+  HOSTED_MAX_SESSIONS: int(200, 1, 100_000),
+  HOSTED_MEDIA_MAX_BYTES: int(8 * 1024 * 1024, 1024, 64 * 1024 * 1024),
+  HOSTED_MCP_RATE_PER_MINUTE: int(120, 1, 100_000),
+  HOSTED_SEND_RATE_PER_MINUTE: int(10, 1, 10_000),
+  HOSTED_SEND_RATE_PER_DAY: int(200, 1, 1_000_000),
+  HOSTED_PAIRING_RATE_PER_HOUR: int(10, 1, 10_000),
+  HOSTED_ACCESS_TOKEN_TTL_SECONDS: int(900, 60, 86_400),
+  GITHUB_CLIENT_ID: z.string().optional(),
+  GITHUB_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+});
+
+export interface SocialProviderConfig {
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface HostedLimits {
+  maxSessions: number;
+  mediaMaxBytes: number;
+  mcpPerMinute: number;
+  sendPerMinute: number;
+  sendPerDay: number;
+  pairingPerHour: number;
+}
+
+export interface HostedConfig {
+  appName: string;
+  /** Public origin, no trailing slash, e.g. https://wa.example.com. */
+  appUrl: string;
+  /** OAuth protected resource identifier (token audience): `<appUrl>/mcp`. */
+  resource: string;
+  authSecret: string;
+  databaseUrl: string;
+  databasePoolMax: number;
+  host: string;
+  port: number;
+  dataDir: string;
+  transport: 'baileys' | 'fake';
+  /** Host header names accepted besides the APP_URL host and loopback names. */
+  allowedHosts: string[];
+  trustProxy: boolean;
+  serveUi: boolean;
+  signupEnabled: boolean;
+  /** Lower-cased emails or `@domain` entries; empty means anyone may sign up. */
+  signupAllowlist: string[];
+  dcrEnabled: boolean;
+  reconnectOnBoot: boolean;
+  accessTokenTtlSeconds: number;
+  limits: HostedLimits;
+  github: SocialProviderConfig | null;
+  google: SocialProviderConfig | null;
+}
+
+export class HostedConfigError extends Error {
+  override name = 'HostedConfigError';
+}
+
+/** Validate APP_URL: an origin only, HTTPS unless the host is loopback (local development). */
+export function normalizeAppUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new HostedConfigError(`APP_URL is not a valid URL: ${raw}`);
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new HostedConfigError('APP_URL must not contain credentials, a query, or a fragment');
+  }
+  if (url.pathname !== '/' && url.pathname !== '') {
+    throw new HostedConfigError('APP_URL must be an origin without a path (serve the app at the root of its host)');
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOOPBACK.has(url.hostname))) {
+    throw new HostedConfigError('APP_URL must use https (http is allowed only for localhost development)');
+  }
+  return url.origin;
+}
+
+function social(id: string | undefined, secret: string | undefined, name: string): SocialProviderConfig | null {
+  if (!id && !secret) return null;
+  if (!id || !secret) throw new HostedConfigError(`Set both ${name}_CLIENT_ID and ${name}_CLIENT_SECRET, or neither`);
+  return { clientId: id, clientSecret: secret };
+}
+
+export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedConfig {
+  const parsed = HostedEnv.safeParse(env);
+  if (!parsed.success) {
+    throw new HostedConfigError(
+      parsed.error.issues.map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`).join('; '),
+    );
+  }
+  const e = parsed.data;
+  const appUrl = normalizeAppUrl(e.APP_URL);
+  return {
+    appName: e.APP_NAME,
+    appUrl,
+    resource: appUrl + MCP_PATH,
+    authSecret: e.BETTER_AUTH_SECRET,
+    databaseUrl: e.DATABASE_URL,
+    databasePoolMax: e.DATABASE_POOL_MAX,
+    host: e.HOST,
+    port: e.PORT,
+    dataDir: resolve(e.HOSTED_DATA_DIR),
+    transport: e.HOSTED_TRANSPORT,
+    allowedHosts: e.HOSTED_ALLOWED_HOSTS,
+    trustProxy: e.HOSTED_TRUST_PROXY,
+    serveUi: e.HOSTED_SERVE_UI,
+    signupEnabled: e.HOSTED_SIGNUP_ENABLED,
+    signupAllowlist: e.HOSTED_SIGNUP_ALLOWLIST,
+    dcrEnabled: e.HOSTED_DCR_ENABLED,
+    reconnectOnBoot: e.HOSTED_RECONNECT_ON_BOOT,
+    accessTokenTtlSeconds: e.HOSTED_ACCESS_TOKEN_TTL_SECONDS,
+    limits: {
+      maxSessions: e.HOSTED_MAX_SESSIONS,
+      mediaMaxBytes: e.HOSTED_MEDIA_MAX_BYTES,
+      mcpPerMinute: e.HOSTED_MCP_RATE_PER_MINUTE,
+      sendPerMinute: e.HOSTED_SEND_RATE_PER_MINUTE,
+      sendPerDay: e.HOSTED_SEND_RATE_PER_DAY,
+      pairingPerHour: e.HOSTED_PAIRING_RATE_PER_HOUR,
+    },
+    github: social(e.GITHUB_CLIENT_ID, e.GITHUB_CLIENT_SECRET, 'GITHUB'),
+    google: social(e.GOOGLE_CLIENT_ID, e.GOOGLE_CLIENT_SECRET, 'GOOGLE'),
+  };
+}
+
+/** Whether an email may create an account under the configured allowlist. */
+export function isSignupAllowed(config: Pick<HostedConfig, 'signupEnabled' | 'signupAllowlist'>, email: string): boolean {
+  if (!config.signupEnabled) return false;
+  if (config.signupAllowlist.length === 0) return true;
+  const normalized = email.trim().toLowerCase();
+  const domain = normalized.slice(normalized.lastIndexOf('@'));
+  return config.signupAllowlist.some((entry) => entry === normalized || (entry.startsWith('@') && entry === domain));
+}

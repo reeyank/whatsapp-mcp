@@ -1,0 +1,86 @@
+# Hosted multi-tenant deployment: Postgres + app (+ optional Caddy for TLS).
+# See docs/hosted-architecture.md#deployment.
+#
+#   cp hosted/.env.example hosted/.env   # fill in secrets
+#   docker compose -f hosted/compose.yaml up -d --build                 # app on 127.0.0.1:3000
+#   docker compose -f hosted/compose.yaml --profile tls up -d --build   # + Caddy on :80/:443 for $DOMAIN
+name: whatsapp-mcp-hosted
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    # POSTGRES_PASSWORD comes from the env file (the image refuses to start without it).
+    env_file:
+      - path: ${HOSTED_ENV_FILE:-.env}
+        required: true
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-whatsapp_mcp}
+      POSTGRES_USER: ${POSTGRES_USER:-whatsapp_mcp}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+
+  app:
+    build:
+      context: ..
+      dockerfile: hosted/Dockerfile
+    image: whatsapp-mcp-hosted:local
+    restart: unless-stopped
+    env_file:
+      - path: ${HOSTED_ENV_FILE:-.env}
+        required: true
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      HOSTED_DATA_DIR: /data
+      DATABASE_URL: postgres://${POSTGRES_USER:-whatsapp_mcp}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-whatsapp_mcp}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${HOSTED_PORT:-3000}:3000"
+    volumes:
+      - userdata:/data
+    stop_grace_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  caddy:
+    profiles: ["tls"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      # Required for this profile: the host part of APP_URL.
+      DOMAIN: ${DOMAIN:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  # Better Auth users, sessions, OAuth clients/tokens, signing keys, app settings.
+  pgdata:
+  # Per-user WhatsApp state: users/<id>/{auth/,whatsapp.db}. Secret; back up with care.
+  userdata:
+  caddy_data:
+  caddy_config:

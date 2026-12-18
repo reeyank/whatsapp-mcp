@@ -1,11 +1,13 @@
-node_modules
-dist
+**/node_modules
+**/dist
+**/.next
 coverage
 .git
-.env
-.env.*
+**/.env
+**/.env.*
+!**/.env.example
 auth
-data
+**/data
 media
 *.sqlite*
 *.db*
@@ -15,3 +17,4 @@ qr*
 docs
 scripts
 test
+hosted/test

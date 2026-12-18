@@ -1,0 +1,10 @@
+# TLS reverse proxy for the hosted app (compose profile "tls").
+# Caddy obtains and renews certificates for $DOMAIN automatically.
+# Set APP_URL=https://$DOMAIN and HOSTED_TRUST_PROXY=true in hosted/.env.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000 {
+		# MCP responses may stream (SSE); do not buffer them.
+		flush_interval -1
+	}
+}

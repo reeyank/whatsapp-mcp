@@ -12,6 +12,13 @@
   "bin": {
     "whatsapp-mcp": "dist/cli.js"
   },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist"
   ],
@@ -24,7 +31,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify": "pnpm typecheck && pnpm test && pnpm build"
+    "verify": "pnpm typecheck && pnpm test && pnpm build",
+    "hosted:verify": "pnpm build && pnpm --filter @whatsapp-mcp/hosted verify"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.6.0",
