@@ -1,4 +1,5 @@
 import type { Config } from '../config.js';
+import { BaileysTransport } from './baileys.js';
 import { FakeWhatsAppTransport } from './fake.js';
 import type { WhatsAppTransport } from './types.js';
 
@@ -7,9 +8,10 @@ export function createTransport(config: Config): WhatsAppTransport {
     case 'fake':
       return new FakeWhatsAppTransport({ paired: true });
     case 'baileys':
-      throw new Error('The baileys transport is not implemented yet (Wave 2). Set WHATSAPP_MCP_TRANSPORT=fake.');
+      return new BaileysTransport({ dataDir: config.dataDir });
   }
 }
 
+export { BaileysTransport, type BaileysTransportOptions } from './baileys.js';
 export { FakeWhatsAppTransport } from './fake.js';
 export * from './types.js';
