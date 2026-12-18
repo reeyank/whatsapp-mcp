@@ -138,11 +138,23 @@ const FAQs: Array<{ q: string; open?: boolean; a: ReactNode }> = [
     ),
   },
   {
+    q: 'Can I reset my password or verify my email?',
+    a: (
+      <p>
+        Yes. Use Forgot password on the sign-in page to email a single-use reset link (valid for an hour) when the deployment has SMTP
+        configured; resetting signs out every session and connected client, so you&apos;ll re-authorize them. Email verification is
+        optional for the operator: if it&apos;s required, click the emailed link before signing in. Without a mail server configured,
+        those requests return a clean service-unavailable message.
+      </p>
+    ),
+  },
+  {
     q: 'How do I stop everything?',
     a: (
       <p>
         Dashboard → Unlink removes your linked-device session, message index, credentials, and stored media from the server, and turns
-        sending off. You can also remove the device from your phone under Linked devices.
+        sending off. Dashboard → Delete account erases your account, sign-in records, sessions, connected clients, and all stored
+        WhatsApp data; it cannot be undone. You can also remove the device from your phone under Linked devices.
       </p>
     ),
   },
@@ -566,8 +578,9 @@ export function Landing() {
                 <div>
                   <h3>Create an account</h3>
                   <p>
-                    Sign up with email and password, or continue with GitHub or Google when the deployment enables them. Better Auth
-                    handles sessions; we never see a password you reuse elsewhere.
+                    Sign up with email and password, or continue with GitHub or Google when the deployment enables them. If the operator
+                    requires email verification, click the link in your inbox before signing in. Better Auth handles sessions; we
+                    never see a password you reuse elsewhere.
                   </p>
                 </div>
               </li>
@@ -1121,7 +1134,7 @@ export function Landing() {
                 <h3>Unlink wipes your session</h3>
                 <p>
                   Unlink removes your WhatsApp session, message index, credentials, and stored media from the server, and turns
-                  sending back off.
+                  sending back off. Delete account in the dashboard danger zone also erases your account and connected clients.
                 </p>
               </article>
             </div>
