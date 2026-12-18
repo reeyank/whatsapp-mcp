@@ -6,7 +6,12 @@ coverage
 .env.*
 auth
 data
+media
 *.sqlite*
 *.db*
+qr*
+*.log
+.DS_Store
 docs
+scripts
 test
