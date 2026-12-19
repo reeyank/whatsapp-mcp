@@ -1167,11 +1167,22 @@
 }
 
 @media (max-width: 860px) {
+  .header .brand {
+    display: none;
+  }
   .headerNav {
     display: none;
   }
+  .headerActions {
+    margin-left: 0;
+    width: 100%;
+  }
   .menuBtn {
     display: inline-grid;
+    margin-right: auto;
+  }
+  .mobileButtons .btn {
+    height: 44px;
   }
   .split,
   .faqGrid {
@@ -1195,12 +1206,6 @@
   }
 }
 
-@media (max-width: 350px) {
-  .brandName {
-    display: none;
-  }
-}
-
 @media (max-width: 640px) {
   .hideMobile {
     display: none !important;
@@ -1221,14 +1226,22 @@
   }
   .themeBtn,
   .menuBtn {
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+  }
+  .themeBtn svg {
+    width: 18px;
+    height: 18px;
+  }
+  .menuBtn svg {
+    width: 19px;
+    height: 19px;
   }
   .headerCta {
-    height: 32px;
-    padding: 0 12px;
-    font-size: 13px;
+    height: 44px;
+    padding: 0 16px;
+    font-size: 13.5px;
   }
   .hero {
     min-height: min(100svh, 1000px);

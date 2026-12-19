@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const landing = readFileSync(new URL('../components/site/Landing.tsx', import.meta.url), 'utf8');
+const landingCss = readFileSync(new URL('../components/site/Landing.module.css', import.meta.url), 'utf8');
 const sky = readFileSync(new URL('../components/site/DitheredSky.tsx', import.meta.url), 'utf8');
 const layout = readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8');
 
@@ -34,5 +35,10 @@ describe('homepage', () => {
     expect(landing).toContain('CopyButton text={mcpUrl}');
     expect(landing).toContain('buildClaudeConnectorUrl(mcpUrl');
     expect(landing).toContain('Add to Claude');
+  });
+
+  it('shows one brand lockup on mobile by hiding the header brand below the collapsed-nav breakpoint', () => {
+    expect(landing.match(/id="hero-title"/g)).toHaveLength(1);
+    expect(landingCss).toMatch(/@media \(max-width: 860px\) \{[\s\S]*?\.header \.brand \{\s*display: none;/);
   });
 });
