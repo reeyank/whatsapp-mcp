@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const landing = readFileSync(new URL('../components/site/Landing.tsx', import.meta.url), 'utf8');
+const landingCss = readFileSync(new URL('../components/site/Landing.module.css', import.meta.url), 'utf8');
 const sky = readFileSync(new URL('../components/site/DitheredSky.tsx', import.meta.url), 'utf8');
 const layout = readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8');
 
@@ -34,5 +35,13 @@ describe('homepage', () => {
     expect(landing).toContain('CopyButton text={mcpUrl}');
     expect(landing).toContain('buildClaudeConnectorUrl(mcpUrl');
     expect(landing).toContain('Add to Claude');
+  });
+
+  it('renders the homepage without a header or mobile menu while keeping navigation and theme toggle', () => {
+    expect(landing).not.toMatch(/<header|mobile-menu|menuOpen|<MenuIcon/);
+    expect(landing.match(/id="hero-title"/g)).toHaveLength(1);
+    expect(landing).toContain('<ThemeToggle');
+    for (const label of ['Docs', 'GitHub', 'Sign in', 'Get started']) expect(landing).toContain(label);
+    expect(landingCss).not.toMatch(/\.(header|headerInner|headerNav|headerActions|menuBtn|mobileMenu)\b/);
   });
 });
