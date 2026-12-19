@@ -72,7 +72,6 @@ const TABS = [
   { key: 'cl', label: 'Claude' },
   { key: 'cx', label: 'Codex' },
   { key: 'oc', label: 'OpenCode' },
-  { key: 'cy', label: 'Capy' },
   { key: 'any', label: 'Other' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
@@ -124,8 +123,8 @@ const FAQs: Array<{ q: string; open?: boolean; a: ReactNode }> = [
     q: 'Which clients work?',
     a: (
       <p>
-        Any client that supports remote MCP servers with OAuth: Claude Code, Claude (web, desktop, mobile), Codex, OpenCode, Capy,
-        and others. <Link href="/docs#clients">Setup steps for each client</Link>
+        Any client that supports remote MCP servers with OAuth: Claude Code, Claude (web, desktop, mobile), Codex, OpenCode, and
+        others. <Link href="/docs#clients">Setup steps for each client</Link>
       </p>
     ),
   },
@@ -338,8 +337,8 @@ export function Landing() {
                 </span>
               </h1>
               <p className={s.lede}>
-                Sign in, scan one QR code, paste one URL. Claude, Codex, OpenCode, Capy, and any other MCP client can then search
-                your chats, pull up the context you need, and reply for you — but only if you turn sending on.
+                Sign in, scan one QR code, paste one URL. Claude, Codex, OpenCode, and any other MCP client can then search your
+                chats, pull up the context you need, and reply for you — but only if you turn sending on.
               </p>
               <div className={s.ctaRow}>
                 <Link className={`${chrome.btn} ${chrome.btnPrimary} ${chrome.btnLg}`} href="/sign-up">
@@ -513,9 +512,6 @@ export function Landing() {
               <li>
                 <span className={s.glyph}>OC</span>OpenCode
               </li>
-              <li>
-                <span className={s.glyph}>Cy</span>Capy
-              </li>
               <li className={s.any}>
                 <span className={s.glyph}>{'{ }'}</span>Any MCP client
               </li>
@@ -633,7 +629,8 @@ export function Landing() {
                 <div>
                   <h3>Add it to your client</h3>
                   <p>
-                    Paste one URL into Claude, Codex, OpenCode, or Capy. Your browser opens, you approve the scopes, done.
+                    Paste one URL into Claude, Codex, OpenCode, or any other MCP client. Your browser opens, you approve the scopes,
+                    done.
                   </p>
                 </div>
               </li>
@@ -992,46 +989,6 @@ export function Landing() {
                 <p className={s.stepsNote}>
                   Run <code>opencode mcp auth whatsapp</code> if your version provides it, or let OpenCode trigger OAuth on first
                   connect. Older releases nest servers directly under <code>mcp</code>.
-                </p>
-              </div>
-
-              <div
-                className={s.tabPanel}
-                role="tabpanel"
-                id="p-cy"
-                aria-labelledby="t-cy"
-                tabIndex={0}
-                hidden={tab !== 'cy'}
-              >
-                <ol className={`${s.uiSteps} ${s.codePanel}`}>
-                  <li>
-                    <span>1</span>
-                    <span>
-                      <b>Add MCP server</b> → Streamable HTTP
-                    </span>
-                  </li>
-                  <li>
-                    <span>2</span>
-                    <span>
-                      Key <b>whatsapp</b>, URL <b>{mcpUrl}</b>
-                    </span>
-                  </li>
-                  <li>
-                    <span>3</span>
-                    <span>
-                      Authentication <b>OAuth</b>, owner <b>Only you</b>
-                    </span>
-                  </li>
-                  <li>
-                    <span>4</span>
-                    <span>
-                      <b>Connect</b>, approve, then <b>Test</b>
-                    </span>
-                  </li>
-                </ol>
-                <p className={s.stepsNote}>
-                  Works on cloud and device threads, because the server is public. Keep the owner personal: an organization server
-                  would share your WhatsApp access.
                 </p>
               </div>
 
