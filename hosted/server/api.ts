@@ -169,14 +169,10 @@ export interface PublicConfigBody {
   appUrl: string;
   mcpUrl: string;
   signupEnabled: boolean;
-  socialProviders: Array<'github' | 'google'>;
 }
 
 function publicConfig(config: HostedConfig): PublicConfigBody {
-  const socialProviders: PublicConfigBody['socialProviders'] = [];
-  if (config.github) socialProviders.push('github');
-  if (config.google) socialProviders.push('google');
-  return { appName: config.appName, appUrl: config.appUrl, mcpUrl: config.resource, signupEnabled: config.signupEnabled, socialProviders };
+  return { appName: config.appName, appUrl: config.appUrl, mcpUrl: config.resource, signupEnabled: config.signupEnabled };
 }
 
 class BodyError extends Error {

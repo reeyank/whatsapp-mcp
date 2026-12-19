@@ -64,14 +64,7 @@
 .wa-auth .form-card { width: 100%; max-width: 400px; }
 .wa-auth .form-card h1 { font-size: 28px; letter-spacing: -0.03em; }
 .wa-auth .form-card .sub { margin-top: 8px; color: var(--text-2); font-size: 15px; }
-.wa-auth .social { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 28px; }
-.wa-auth .social[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
 .wa-auth .form-card .sub + form { margin-top: 26px; }
-.wa-auth .social .btn { --btn-h: 44px; }
-.wa-auth .social .btn svg { width: 16px; height: 16px; }
-.wa-auth .divider { display: flex; align-items: center; gap: 12px; margin: 22px 0; color: var(--text-3); font: 500 13px/1 var(--font-sans); }
-.wa-auth .divider::before,
-.wa-auth .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .wa-auth form { display: grid; gap: 16px; }
 .wa-auth form.reset-form { margin-top: 28px; }
 .wa-auth .pw { position: relative; }
@@ -216,7 +209,6 @@
   .wa-auth .auth-top .brand { display: inline-flex; }
 }
 @media (max-width: 480px) {
-  .wa-auth .social { grid-template-columns: minmax(0, 1fr); }
   .wa-auth .consent { padding: 22px 18px; border-radius: 16px; }
   .wa-auth .client-info div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .wa-auth .center { padding-bottom: 64px; }

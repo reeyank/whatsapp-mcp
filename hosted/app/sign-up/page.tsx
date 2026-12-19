@@ -5,7 +5,6 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useState, type FormEvent } from 'react';
 import { authClient, followRedirect, inOAuthFlow } from '../../lib/auth-client';
 import { AuthShell } from '../../components/app/AuthShell';
-import { SocialButtons } from '../../components/app/SocialButtons';
 import { authErrorMessage } from '../../components/app/errors';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, passwordScore } from '../../components/app/password';
 import '../../components/app/app.css';
@@ -75,7 +74,6 @@ function SignUpPageForm() {
       <section className="form-card" aria-labelledby="su-h">
         <h1 id="su-h">Create your account</h1>
         <p className="sub">Then link WhatsApp and connect your first client. About two minutes.</p>
-        <SocialButtons onError={(message) => setError(message || null)} disabled={busy} />
         <form onSubmit={onSubmit} aria-busy={busy}>
           {error ? (
             <p className="form-msg is-error" role="alert">

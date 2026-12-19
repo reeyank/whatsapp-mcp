@@ -19,7 +19,6 @@ describe('hosted config', () => {
     expect(config.signupEnabled).toBe(true);
     expect(config.trustProxy).toBe(false);
     expect(config.limits.mediaMaxBytes).toBe(8 * 1024 * 1024);
-    expect(config.github).toBeNull();
     expect(config.nodeEnv).toBe('development');
     expect(config.requireEmailVerification).toBe(false);
     expect(config.email).toMatchObject({
@@ -115,11 +114,18 @@ describe('hosted config', () => {
     expect(() => normalizeAppUrl('https://user:pw@wa.example.com')).toThrow(/credentials/);
   });
 
-  it('rejects missing or weak secrets and half-configured social providers', () => {
+  it('rejects missing or weak secrets and ignores removed social sign-in env vars', () => {
     expect(() => loadHostedConfig({ ...base, BETTER_AUTH_SECRET: 'short' })).toThrow(/at least 32/);
     expect(() => loadHostedConfig({ ...base, DATABASE_URL: undefined })).toThrow(/DATABASE_URL/);
-    expect(() => loadHostedConfig({ ...base, GITHUB_CLIENT_ID: 'id' })).toThrow(/GITHUB_CLIENT_SECRET/);
-    expect(loadHostedConfig({ ...base, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 's' }).google).toEqual({ clientId: 'id', clientSecret: 's' });
+    const legacy = {
+      ...base,
+      GITHUB_CLIENT_ID: '',
+      GITHUB_CLIENT_SECRET: '',
+      GOOGLE_CLIENT_ID: '',
+      GOOGLE_CLIENT_SECRET: '',
+    };
+    expect(loadHostedConfig(legacy).appUrl).toBe('https://wa.example.com');
+    expect(loadHostedConfig({ ...legacy, GITHUB_CLIENT_ID: 'old', GOOGLE_CLIENT_SECRET: 'old' }).appUrl).toBe('https://wa.example.com');
   });
 
   it('gates sign-ups by switch and allowlist', () => {

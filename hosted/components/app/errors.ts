@@ -35,7 +35,7 @@ function emailUnavailable(error: unknown, raw: string): boolean {
   );
 }
 
-/** Friendly messages for sign-in, sign-up, and social button errors. */
+/** Friendly messages for sign-in and sign-up errors. */
 export function authErrorMessage(error: unknown): string {
   const raw = rawErrorMessage(error);
   const code = errorCode(error);

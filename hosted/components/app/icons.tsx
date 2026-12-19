@@ -46,17 +46,6 @@ export function GitHubIcon(props: IconProps) {
   );
 }
 
-export function GoogleIcon(props: IconProps) {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" {...props}>
-      <path fill="#4285F4" d="M15.5 8.2c0-.6 0-1.1-.1-1.6H8v3h4.2a3.6 3.6 0 0 1-1.6 2.4v2h2.6c1.5-1.4 2.3-2.4 2.3-5.8z" />
-      <path fill="#34A853" d="M8 16c2.2 0 4-.7 5.3-2l-2.6-2c-.7.5-1.6.8-2.7.8-2.1 0-3.9-1.4-4.5-3.3H.8v2.1A8 8 0 0 0 8 16z" />
-      <path fill="#FBBC05" d="M3.5 9.5a4.8 4.8 0 0 1 0-3V4.4H.8a8 8 0 0 0 0 7.2z" />
-      <path fill="#EA4335" d="M8 3.2c1.2 0 2.3.4 3.1 1.2l2.3-2.3A8 8 0 0 0 .8 4.4l2.7 2.1C4.1 4.6 5.9 3.2 8 3.2z" />
-    </svg>
-  );
-}
-
 export function MoonIcon(props: IconProps) {
   return (
     <svg className="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" focusable="false" {...props}>

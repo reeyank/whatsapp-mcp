@@ -15,7 +15,6 @@ export interface PublicConfig {
   appUrl: string;
   mcpUrl: string;
   signupEnabled: boolean;
-  socialProviders: Array<'github' | 'google'>;
 }
 
 export async function fetchPublicConfig(): Promise<PublicConfig> {

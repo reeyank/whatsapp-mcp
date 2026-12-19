@@ -316,7 +316,7 @@
         <ol class="steps-list">
           <li>
             <h3 class="h4">Create an account</h3>
-            <p>Go to <a href="auth.html#sign-up">Sign up</a> and continue with email and a password, or with GitHub or Google if they're enabled. Verify your email if asked. You land on the dashboard.</p>
+            <p>Go to <a href="auth.html#sign-up">Sign up</a> and create an account with email and password (account auth is email/password only). Verify your email if asked. You land on the dashboard.</p>
           </li>
           <li>
             <h3 class="h4">Link WhatsApp</h3>
@@ -730,7 +730,7 @@ disabled_tools = [<span class="tk-s">"whatsapp_send_text"</span>, <span class="t
             <tr><td><code>APP_URL</code></td><td>Public origin, e.g. <code>https://<span data-brand="domain">whatsapp-mcp.example</span></code>. The OAuth issuer and MCP resource are derived from it.</td></tr>
             <tr><td><code>BETTER_AUTH_SECRET</code></td><td>Signs sessions and tokens. <code>openssl rand -base64 32</code>.</td></tr>
             <tr><td><code>DATABASE_URL</code></td><td><code>postgres://wamcp:…@postgres:5432/wamcp</code></td></tr>
-            <tr><td><code>GITHUB_CLIENT_ID</code> / <code>_SECRET</code></td><td>Optional social sign-in. Same for <code>GOOGLE_*</code>.</td></tr>
+            <tr><td>Account auth</td><td>Email and password only. Social sign-in (GitHub/Google) has been removed; legacy <code>GITHUB_*</code>/<code>GOOGLE_*</code> variables are ignored and can be removed.</td></tr>
             <tr><td><code>DATA_DIR</code></td><td>Where per-user sessions live inside the container. Default <code>/data</code>.</td></tr>
           </tbody>
         </table></div>
