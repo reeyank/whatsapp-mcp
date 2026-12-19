@@ -95,16 +95,7 @@ const HostedEnv = z.object({
   HOSTED_SMTP_FROM: optionalText(),
   HOSTED_RESET_PASSWORD_EXPIRES_IN: int(3600, 60, 86_400),
   HOSTED_VERIFICATION_EXPIRES_IN: int(3600, 60, 86_400),
-  GITHUB_CLIENT_ID: z.string().optional(),
-  GITHUB_CLIENT_SECRET: z.string().optional(),
-  GOOGLE_CLIENT_ID: z.string().optional(),
-  GOOGLE_CLIENT_SECRET: z.string().optional(),
 });
-
-export interface SocialProviderConfig {
-  clientId: string;
-  clientSecret: string;
-}
 
 export interface SmtpConfig {
   host: string;
@@ -173,8 +164,6 @@ export interface HostedConfig {
   requireEmailVerification: boolean;
   email: EmailConfig;
   limits: HostedLimits;
-  github: SocialProviderConfig | null;
-  google: SocialProviderConfig | null;
   /** Master key (keyId + 32-byte key) wrapping each user's random data encryption key. */
   dataEncryption: { key: Buffer; keyId: string; keyVersion: number };
   /** Bounded retention for per-user encrypted message stores. */
@@ -203,12 +192,6 @@ export function normalizeAppUrl(raw: string): string {
     throw new HostedConfigError('APP_URL must use https (http is allowed only for localhost development)');
   }
   return url.origin;
-}
-
-function social(id: string | undefined, secret: string | undefined, name: string): SocialProviderConfig | null {
-  if (!id && !secret) return null;
-  if (!id || !secret) throw new HostedConfigError(`Set both ${name}_CLIENT_ID and ${name}_CLIENT_SECRET, or neither`);
-  return { clientId: id, clientSecret: secret };
 }
 
 export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedConfig {
@@ -272,8 +255,6 @@ export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedCo
       sendPerDay: e.HOSTED_SEND_RATE_PER_DAY,
       pairingPerHour: e.HOSTED_PAIRING_RATE_PER_HOUR,
     },
-    github: social(e.GITHUB_CLIENT_ID, e.GITHUB_CLIENT_SECRET, 'GITHUB'),
-    google: social(e.GOOGLE_CLIENT_ID, e.GOOGLE_CLIENT_SECRET, 'GOOGLE'),
     dataEncryption: { key: masterKey, keyId, keyVersion: 1 },
     retention: {
       days: e.HOSTED_MESSAGE_RETENTION_DAYS,

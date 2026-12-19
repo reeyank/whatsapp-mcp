@@ -57,14 +57,11 @@ export interface AuthDeps {
 }
 
 /**
- * Better Auth configuration: email/password (+ optional GitHub/Google), the
- * MCP OAuth 2.1 authorization server bound to `<APP_URL>/mcp`, CIMD client
- * discovery (MCP 2026-07-28), and an explicit DCR fallback for older clients.
+ * Better Auth configuration: email/password account auth, the MCP OAuth 2.1
+ * authorization server bound to `<APP_URL>/mcp`, CIMD client discovery
+ * (MCP 2026-07-28), and an explicit DCR fallback for older clients.
  */
 export function buildAuthOptions(config: HostedConfig, deps: AuthDeps) {
-  const socialProviders: NonNullable<BetterAuthOptions['socialProviders']> = {};
-  if (config.github) socialProviders.github = { clientId: config.github.clientId, clientSecret: config.github.clientSecret };
-  if (config.google) socialProviders.google = { clientId: config.google.clientId, clientSecret: config.google.clientSecret };
   const emailSender = deps.emailSender ?? createEmailSender(config.email, (message) => console.error(message));
 
   return {
@@ -110,7 +107,6 @@ export function buildAuthOptions(config: HostedConfig, deps: AuthDeps) {
         );
       },
     },
-    socialProviders,
     // The JWT plugin's session-JWT route would mint tokens with the access-token key: never expose it.
     disabledPaths: ['/token'],
     rateLimit: {

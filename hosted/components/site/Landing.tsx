@@ -388,8 +388,8 @@ export function Landing() {
                 </span>
                 <h3>Create an account</h3>
                 <p>
-                  Sign up with email and password, or continue with GitHub or Google when the deployment enables them. If email
-                  verification is required, click the link in your inbox before signing in.
+                  Sign up with email and password. If email verification is required, click the link in your inbox before signing
+                  in.
                 </p>
               </li>
               <li className={s.howItem}>

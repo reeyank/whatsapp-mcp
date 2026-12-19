@@ -5,7 +5,6 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useState, type FormEvent } from 'react';
 import { authClient, followRedirect } from '../../lib/auth-client';
 import { AuthShell } from '../../components/app/AuthShell';
-import { SocialButtons } from '../../components/app/SocialButtons';
 import { authErrorMessage } from '../../components/app/errors';
 import '../../components/app/app.css';
 import '../auth.css';
@@ -64,7 +63,6 @@ function SignInPageForm() {
       <section className="form-card" aria-labelledby="si-h">
         <h1 id="si-h">Welcome back</h1>
         <p className="sub">Sign in to manage your WhatsApp link and connected clients.</p>
-        <SocialButtons onError={(message) => setError(message || null)} disabled={busy} />
         <form onSubmit={onSubmit} aria-busy={busy}>
           {error ? (
             <p className="form-msg is-error" role="alert">

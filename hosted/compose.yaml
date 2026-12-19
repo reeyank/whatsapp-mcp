@@ -2,7 +2,7 @@
 # See docs/hosted-architecture.md#deployment for the full public HTTPS runbook.
 #
 #   cp hosted/.env.example hosted/.env   # fill in secrets (APP_URL, DOMAIN, BETTER_AUTH_SECRET,
-#                                        # HOSTED_DATA_ENCRYPTION_KEY, POSTGRES_PASSWORD, SMTP, OAuth)
+#                                        # HOSTED_DATA_ENCRYPTION_KEY, POSTGRES_PASSWORD, email provider)
 #   docker compose -f hosted/compose.yaml up -d --build                 # app on 127.0.0.1:3000
 #   docker compose -f hosted/compose.yaml --profile tls up -d --build   # + Caddy on :80/:443 for $DOMAIN
 #

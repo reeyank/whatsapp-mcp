@@ -85,7 +85,7 @@ cp hosted/.env.example hosted/.env && chmod 600 hosted/.env
 # HOSTED_DATA_ENCRYPTION_KEY (openssl rand -base64 32; required, wraps per-user data keys),
 # Nightmail (recommended): HOSTED_EMAIL_PROVIDER=nightmail, NIGHTMAIL_API_KEY (send-scoped key for the
 # verified reeyan.md domain from the Nightmail dashboard), HOSTED_EMAIL_FROM; or SMTP via HOSTED_SMTP_*;
-# required for reset/verification in production. Optional GITHUB_*/GOOGLE_* OAuth.
+# required for reset/verification in production. Account auth is email/password only.
 # keep HOSTED_TRANSPORT=baileys for real WhatsApp; fake is only for dev/tests/smoke
 docker compose -f hosted/compose.yaml --profile tls up -d --build
 curl -fsS https://<domain>/healthz

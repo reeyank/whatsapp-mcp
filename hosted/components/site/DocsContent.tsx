@@ -169,9 +169,9 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
           <li>
             <h3>Create an account</h3>
             <p>
-              Go to <Link href="/sign-up">Sign up</Link> and continue with email and password, or with GitHub or Google if the
-              deployment has them enabled. You land on the dashboard right away unless the operator requires email verification, in
-              which case click the verification link sent to your inbox first. Forgot your password? Use{' '}
+              Go to <Link href="/sign-up">Sign up</Link> and create an account with email and password (account auth is
+              email/password only). You land on the dashboard right away unless the operator requires email verification, in which
+              case click the verification link sent to your inbox first. Forgot your password? Use{' '}
               <Link href="/forgot-password">Forgot password?</Link> on the sign-in page; a reset signs out every session and connected
               client.
             </p>
@@ -704,7 +704,7 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
           </thead>
           <tbody>
             <tr>
-              <td>Account (email, name, auth provider)</td>
+              <td>Account (email, name)</td>
               <td>Sign-in and account identity</td>
               <td>
                 Held while your account exists. Dashboard → Delete account erases the account, sign-in records, sessions, OAuth
@@ -1583,8 +1583,7 @@ curl https://$DOMAIN/healthz`}
               </td>
               <td>
                 Public origin, e.g. <code>https://wa.example.com</code>. OAuth issuer, MCP resource (
-                <code>APP_URL/mcp</code>), emailed reset/verification links, and provider callbacks derive from it. Must be HTTPS
-                except loopback.
+                <code>APP_URL/mcp</code>), and emailed reset/verification links derive from it. Must be HTTPS except loopback.
               </td>
             </tr>
             <tr>
@@ -1671,7 +1670,7 @@ curl https://$DOMAIN/healthz`}
               <td>
                 <code>HOSTED_SIGNUP_ENABLED</code>, <code>HOSTED_SIGNUP_ALLOWLIST</code>
               </td>
-              <td>Close sign-ups, or allow only listed emails or @domains (applies to social sign-in too).</td>
+              <td>Close sign-ups, or allow only listed emails or @domains.</td>
             </tr>
             <tr>
               <td>
@@ -1733,15 +1732,6 @@ curl https://$DOMAIN/healthz`}
             </tr>
             <tr>
               <td>
-                <code>GITHUB_CLIENT_ID/SECRET</code>, <code>GOOGLE_CLIENT_ID/SECRET</code>
-              </td>
-              <td>
-                Optional social sign-in; set both of a pair. Callback: <code>APP_URL/api/auth/callback/github</code> or{' '}
-                <code>/google</code>.
-              </td>
-            </tr>
-            <tr>
-              <td>
                 <code>HOSTED_TRUST_PROXY</code>
               </td>
               <td>
@@ -1770,6 +1760,11 @@ curl https://$DOMAIN/healthz`}
             </tr>
           </tbody>
         </ScrollTable>
+        <p>
+          Account auth is email/password only. Social sign-in (GitHub/Google) has been removed; legacy{' '}
+          <code>GITHUB_CLIENT_*</code> / <code>GOOGLE_CLIENT_*</code> variables in existing env files are ignored at startup and can
+          be deleted.
+        </p>
 
         <SubHeading id="selfhost-https">Domain &amp; HTTPS</SubHeading>
         <p>

@@ -37,6 +37,14 @@ describe('auth hardening defaults', () => {
     await expect(signUp(base, 'longenough@example.com', '1234567890')).resolves.toBeTruthy();
   });
 
+  it('publishes email/password-only public config with no social providers', async () => {
+    const response = await fetch(`${base}/api/config`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ appName: 'WhatsApp MCP', signupEnabled: true });
+    expect(body).not.toHaveProperty('socialProviders');
+  });
+
   it('rate limits password-reset requests per client', async () => {
     const request = () =>
       fetch(`${base}/api/auth/request-password-reset`, {
