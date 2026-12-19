@@ -1,6 +1,6 @@
 import type { Config } from '../config.js';
 import type { MessageRef } from '../contract/models.js';
-import { BaileysTransport } from './baileys.js';
+import { BaileysTransport, type BaileysAuthFactory } from './baileys.js';
 import { FakeWhatsAppTransport } from './fake.js';
 import type { WhatsAppTransport } from './types.js';
 
@@ -11,6 +11,8 @@ export interface CreateTransportOptions {
    * outside its in-memory cache.
    */
   loadMessage?: (ref: MessageRef) => string | null | undefined;
+  /** Encrypted auth-state factory (the self-hosted server always supplies one). */
+  authFactory?: BaileysAuthFactory;
 }
 
 export function createTransport(
@@ -21,10 +23,10 @@ export function createTransport(
     case 'fake':
       return new FakeWhatsAppTransport({ paired: true });
     case 'baileys':
-      return new BaileysTransport({ dataDir: config.dataDir, loadMessage: options.loadMessage });
+      return new BaileysTransport({ dataDir: config.dataDir, loadMessage: options.loadMessage, authFactory: options.authFactory });
   }
 }
 
-export { BaileysTransport, type BaileysTransportOptions } from './baileys.js';
+export { BaileysTransport, type BaileysAuthFactory, type BaileysTransportOptions } from './baileys.js';
 export { FakeWhatsAppTransport } from './fake.js';
 export * from './types.js';

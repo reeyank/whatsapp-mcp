@@ -54,8 +54,8 @@ export interface SqliteMessageStoreOptions {
 
 type Row = Record<string, SQLOutputValue>;
 
-const CHAT_KINDS: ReadonlySet<string> = new Set<ChatKind>(['direct', 'group', 'broadcast', 'newsletter']);
-const MESSAGE_KINDS: ReadonlySet<string> = new Set<MessageKind>([
+export const CHAT_KINDS: ReadonlySet<string> = new Set<ChatKind>(['direct', 'group', 'broadcast', 'newsletter']);
+export const MESSAGE_KINDS: ReadonlySet<string> = new Set<MessageKind>([
   'text',
   'image',
   'video',
@@ -70,14 +70,14 @@ const MESSAGE_KINDS: ReadonlySet<string> = new Set<MessageKind>([
   'system',
   'unknown',
 ]);
-const MEDIA_KINDS: ReadonlySet<string> = new Set<MediaKind>(['image', 'video', 'audio', 'voice', 'document', 'sticker']);
+export const MEDIA_KINDS: ReadonlySet<string> = new Set<MediaKind>(['image', 'video', 'audio', 'voice', 'document', 'sticker']);
 
 /**
  * Delivery statuses only move forward. A late or replayed event (history sync,
  * out-of-order receipts) never downgrades a message. `failed` outranks `sent`
  * (a send can fail after the server accepted it) but loses to any receipt.
  */
-const STATUS_RANK: Record<DeliveryStatus, number> = {
+export const STATUS_RANK: Record<DeliveryStatus, number> = {
   pending: 0,
   sent: 1,
   failed: 2,
@@ -821,7 +821,7 @@ export class SqliteMessageStore implements MessageStore {
 
 // ------------------------------------------------------------------ helpers
 
-interface NormalizedMessage {
+export interface NormalizedMessage {
   chatId: string;
   id: string;
   senderId: string;
@@ -837,7 +837,7 @@ interface NormalizedMessage {
   deleted: boolean;
 }
 
-function normalizeMessage(input: unknown): NormalizedMessage | null {
+export function normalizeMessage(input: unknown): NormalizedMessage | null {
   if (!isRecord(input)) return null;
   if (!isNonEmptyString(input.id) || !isNonEmptyString(input.chatId) || !isNonEmptyString(input.senderId)) return null;
   const ts = parseTimestamp(input.timestamp);
@@ -860,7 +860,7 @@ function normalizeMessage(input: unknown): NormalizedMessage | null {
   };
 }
 
-function normalizeMedia(input: unknown): MediaInfo | null {
+export function normalizeMedia(input: unknown): MediaInfo | null {
   if (!isRecord(input) || !MEDIA_KINDS.has(input.kind as string)) return null;
   const nonNegInt = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
   const posInt = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null);
@@ -880,7 +880,7 @@ function normalizeMedia(input: unknown): MediaInfo | null {
   };
 }
 
-function parseMedia(json: string | null): MediaInfo | null {
+export function parseMedia(json: string | null): MediaInfo | null {
   if (json === null) return null;
   try {
     return normalizeMedia(JSON.parse(json));
@@ -983,11 +983,11 @@ export function buildFtsQuery(input: string): string | null {
 
 type CursorTag = 'c' | 'm' | 's';
 
-function encodeCursor(tag: CursorTag, values: Array<string | number | null>): string {
+export function encodeCursor(tag: CursorTag, values: Array<string | number | null>): string {
   return Buffer.from(JSON.stringify([tag, ...values]), 'utf8').toString('base64url');
 }
 
-function decodeCursor(cursor: string, tag: CursorTag): unknown[] {
+export function decodeCursor(cursor: string, tag: CursorTag): unknown[] {
   let parsed: unknown;
   try {
     if (!/^[A-Za-z0-9_-]+$/.test(cursor)) throw new Error('not base64url');
@@ -1001,113 +1001,113 @@ function decodeCursor(cursor: string, tag: CursorTag): unknown[] {
   return parsed.slice(1);
 }
 
-function cursorInt(values: unknown[], index: number): number {
+export function cursorInt(values: unknown[], index: number): number {
   const value = values[index];
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw new StoreError('invalid_cursor', 'Cursor is malformed');
   return value;
 }
 
-function cursorNullableInt(values: unknown[], index: number): number | null {
+export function cursorNullableInt(values: unknown[], index: number): number | null {
   return values[index] === null ? null : cursorInt(values, index);
 }
 
-function cursorString(values: unknown[], index: number): string {
+export function cursorString(values: unknown[], index: number): string {
   const value = values[index];
   if (typeof value !== 'string') throw new StoreError('invalid_cursor', 'Cursor is malformed');
   return value;
 }
 
-function clampLimit(value: number, max: number): number {
+export function clampLimit(value: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return Math.min(20, max);
   return Math.min(max, Math.max(1, Math.trunc(value)));
 }
 
-function clampCount(value: number, max: number): number {
+export function clampCount(value: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   return Math.min(max, Math.max(0, Math.trunc(value)));
 }
 
-function mergeStatus(current: DeliveryStatus | null, incoming: DeliveryStatus | null): DeliveryStatus | null {
+export function mergeStatus(current: DeliveryStatus | null, incoming: DeliveryStatus | null): DeliveryStatus | null {
   if (current === null) return incoming;
   if (incoming === null) return current;
   return STATUS_RANK[incoming] > STATUS_RANK[current] ? incoming : current;
 }
 
-function asStatus(value: unknown): DeliveryStatus | null {
+export function asStatus(value: unknown): DeliveryStatus | null {
   return typeof value === 'string' && Object.hasOwn(STATUS_RANK, value) ? (value as DeliveryStatus) : null;
 }
 
-function parseTimestamp(value: unknown): number | null {
+export function parseTimestamp(value: unknown): number | null {
   if (typeof value !== 'string' || value.length === 0) return null;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : null;
 }
 
-function toIso(ms: number): string {
+export function toIso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-function nullableIso(value: SQLOutputValue | undefined): string | null {
+export function nullableIso(value: SQLOutputValue | undefined): string | null {
   const ms = asInt(value);
   return ms === null ? null : toIso(ms);
 }
 
-function asInt(value: SQLOutputValue | undefined): number | null {
+export function asInt(value: SQLOutputValue | undefined): number | null {
   if (value === null || value === undefined) return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
 
-function asText(value: SQLOutputValue | undefined): string | null {
+export function asText(value: SQLOutputValue | undefined): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-function asCount(value: unknown): number | null {
+export function asCount(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
-function maxNullable(a: number | null, b: number | null): number | null {
+export function maxNullable(a: number | null, b: number | null): number | null {
   if (a === null) return b;
   if (b === null) return a;
   return Math.max(a, b);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function isNonEmptyString(value: unknown): value is string {
+export function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
-function stripNul<T extends string | null>(value: T): T {
+export function stripNul<T extends string | null>(value: T): T {
   return (value === null ? null : value.replace(/\u0000/g, '')) as T;
 }
 
 /** Case- and diacritic-insensitive key used for substring matching. */
-function fold(value: string): string {
+export function fold(value: string): string {
   return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
-function jidUser(jid: string): string {
+export function jidUser(jid: string): string {
   const at = jid.indexOf('@');
   const user = at === -1 ? jid : jid.slice(0, at);
   const colon = user.indexOf(':');
   return colon === -1 ? user : user.slice(0, colon);
 }
 
-function isPhoneJid(jid: string): boolean {
+export function isPhoneJid(jid: string): boolean {
   return jid.endsWith('@s.whatsapp.net') || jid.endsWith('@hosted');
 }
 
-function isUserJidLike(jid: string): boolean {
+export function isUserJidLike(jid: string): boolean {
   return isPhoneJid(jid) || jid.endsWith('@lid') || jid.endsWith('@hosted.lid');
 }
 
 /** WhatsApp's status (stories) pseudo-chat; hidden from chat lists and global search unless asked for. */
 export const STATUS_BROADCAST_JID = 'status@broadcast';
 
-function inferChatKind(jid: string): ChatKind {
+export function inferChatKind(jid: string): ChatKind {
   if (jid.endsWith('@g.us')) return 'group';
   if (jid.endsWith('@newsletter')) return 'newsletter';
   if (jid.endsWith('@broadcast')) return 'broadcast';

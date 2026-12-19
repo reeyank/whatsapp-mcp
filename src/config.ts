@@ -1,8 +1,16 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import { DataProtectionError, decodeMasterKey, validateKeyId } from './security/crypto.js';
 
 /** Default cap for media the server accepts to send (base64 or URL download). */
 export const DEFAULT_MEDIA_MAX_BYTES = 16 * 1024 * 1024;
+
+/** Default bounded retention for the encrypted message store. */
+export const DEFAULT_MESSAGE_RETENTION_DAYS = 30;
+export const DEFAULT_MAX_STORED_MESSAGES = 10_000;
+export const DEFAULT_RETENTION_SWEEP_INTERVAL_SECONDS = 3600;
+
+const int = (fallback: number, min: number, max: number) => z.coerce.number().int().min(min).max(max).default(fallback);
 
 const booleanFromEnv = z
   .enum(['true', 'false', '1', '0', ''])
@@ -35,6 +43,11 @@ const ServeEnv = z.object({
     .min(1024, 'WHATSAPP_MCP_MEDIA_MAX_BYTES must be at least 1024')
     .max(100 * 1024 * 1024, 'WHATSAPP_MCP_MEDIA_MAX_BYTES must be at most 104857600 (100 MiB)')
     .default(DEFAULT_MEDIA_MAX_BYTES),
+  WHATSAPP_MCP_DATA_ENCRYPTION_KEY: z.string().optional(),
+  WHATSAPP_MCP_DATA_ENCRYPTION_KEY_ID: z.string().optional(),
+  WHATSAPP_MCP_MESSAGE_RETENTION_DAYS: int(DEFAULT_MESSAGE_RETENTION_DAYS, 1, 3650),
+  WHATSAPP_MCP_MAX_STORED_MESSAGES: int(DEFAULT_MAX_STORED_MESSAGES, 1, 1_000_000),
+  WHATSAPP_MCP_RETENTION_SWEEP_INTERVAL_SECONDS: int(DEFAULT_RETENTION_SWEEP_INTERVAL_SECONDS, 1, 604_800),
 });
 
 export interface Config {
@@ -48,6 +61,10 @@ export interface Config {
   readOnly: boolean;
   /** Largest media file whatsapp_send_media accepts, in bytes. */
   mediaMaxBytes: number;
+  /** Master key (keyId + 32-byte key) that wraps each user's random data encryption key. */
+  dataEncryption: { key: Buffer; keyId: string; keyVersion: number };
+  /** Bounded retention for the encrypted message store. */
+  retention: { days: number; maxAgeMs: number; maxMessages: number; sweepIntervalMs: number };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -56,6 +73,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new ConfigError(parsed.error.issues.map((issue) => issue.message).join('; '));
   }
   const e = parsed.data;
+  let masterKey: Buffer;
+  let keyId: string;
+  try {
+    masterKey = decodeMasterKey(e.WHATSAPP_MCP_DATA_ENCRYPTION_KEY, 'WHATSAPP_MCP_DATA_ENCRYPTION_KEY');
+    keyId = validateKeyId(e.WHATSAPP_MCP_DATA_ENCRYPTION_KEY_ID, 'WHATSAPP_MCP_DATA_ENCRYPTION_KEY_ID');
+  } catch (error) {
+    if (error instanceof DataProtectionError) throw new ConfigError(error.message);
+    throw error;
+  }
   return {
     token: e.WHATSAPP_MCP_TOKEN,
     host: e.WHATSAPP_MCP_HOST,
@@ -65,6 +91,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dataDir: resolve(e.WHATSAPP_MCP_DATA_DIR),
     readOnly: e.WHATSAPP_MCP_READ_ONLY,
     mediaMaxBytes: e.WHATSAPP_MCP_MEDIA_MAX_BYTES,
+    dataEncryption: { key: masterKey, keyId, keyVersion: 1 },
+    retention: {
+      days: e.WHATSAPP_MCP_MESSAGE_RETENTION_DAYS,
+      maxAgeMs: e.WHATSAPP_MCP_MESSAGE_RETENTION_DAYS * 86_400_000,
+      maxMessages: e.WHATSAPP_MCP_MAX_STORED_MESSAGES,
+      sweepIntervalMs: e.WHATSAPP_MCP_RETENTION_SWEEP_INTERVAL_SECONDS * 1000,
+    },
   };
 }
 

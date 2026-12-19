@@ -13,6 +13,7 @@ import type { EmailMessage, EmailSender } from '../server/email.js';
 import type { TransportFactory } from '../server/sessions.js';
 
 export const TEST_SECRET = 'test-secret-0123456789abcdef0123456789abcdef';
+export const TEST_DATA_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString('base64');
 export const CALLBACK = 'http://127.0.0.1:53682/callback';
 
 /** Fake per-user transports; pairing state survives a session close like real credentials would. */
@@ -82,6 +83,8 @@ export interface TestServerOptions {
   /** null = leave the app's real configured sender (for production-missing-mailer tests). */
   emailSender?: EmailSender | null;
   log?: (message: string) => void;
+  /** Reuse an existing data dir (for migration/restart tests); caller cleans it up. */
+  dataDir?: string;
 }
 
 async function freePort(): Promise<number> {
@@ -106,7 +109,8 @@ async function fetchClientMetadata(input: RequestInfo | URL): Promise<Response> 
 
 export async function startTestServer(env: Record<string, string> = {}, options: TestServerOptions = {}): Promise<TestServer> {
   const port = await freePort();
-  const dataDir = await mkdtemp(join(tmpdir(), 'wa-hosted-'));
+  const ownDataDir = !options.dataDir;
+  const dataDir = options.dataDir ?? (await mkdtemp(join(tmpdir(), 'wa-hosted-')));
   const base = `http://127.0.0.1:${port}`;
   const logs: string[] = [];
   const log = (message: string) => {
@@ -127,12 +131,14 @@ export async function startTestServer(env: Record<string, string> = {}, options:
   const config = loadHostedConfig({
     APP_URL: base,
     BETTER_AUTH_SECRET: TEST_SECRET,
+    HOSTED_DATA_ENCRYPTION_KEY: TEST_DATA_ENCRYPTION_KEY,
     DATABASE_URL: 'postgres://unused',
     HOST: '127.0.0.1',
     PORT: String(port),
     HOSTED_DATA_DIR: dataDir,
     HOSTED_TRANSPORT: 'fake',
     HOSTED_SERVE_UI: 'false',
+    HOSTED_MESSAGE_RETENTION_DAYS: '3650',
     ...env,
   });
   const pglite = new PGlite();
@@ -156,7 +162,7 @@ export async function startTestServer(env: Record<string, string> = {}, options:
     close: async () => {
       await app.close();
       await pglite.close().catch(() => {});
-      await rm(dataDir, { recursive: true, force: true });
+      if (ownDataDir) await rm(dataDir, { recursive: true, force: true });
     },
   };
 }

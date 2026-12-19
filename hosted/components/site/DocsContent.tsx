@@ -657,8 +657,10 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
         <SubHeading id="security-isolation">Account isolation</SubHeading>
         <ul>
           <li>
-            Each account has its own directory under <code>users/&lt;userId&gt;/</code> with its WhatsApp credentials, SQLite message
-            index, and socket. Nothing is shared between accounts.
+            Each account has its own directory under <code>users/&lt;userId&gt;/</code> with its encrypted WhatsApp credentials,
+            encrypted message store, per-account data key, and socket. Nothing is shared between accounts. A random data key per
+            account is wrapped with AES-256-GCM under the operator&apos;s master key (<code>HOSTED_DATA_ENCRYPTION_KEY</code>), which
+            stays in the environment/secret store outside the volume.
           </li>
           <li>
             The MCP endpoint resolves the account from the token&apos;s subject on every request. No tool or route accepts another
@@ -711,16 +713,24 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
               </td>
             </tr>
             <tr>
-              <td>WhatsApp session keys</td>
+              <td>WhatsApp session keys (encrypted at rest)</td>
               <td>Stay linked without re-scanning</td>
               <td>
-                Dashboard → Unlink or <code>whatsapp_logout</code> deletes your user directory; WhatsApp can also end the session.
+                Stored as AES-256-GCM ciphertext entries under <code>users/&lt;id&gt;/auth/</code> (<code>creds.enc</code> and opaque
+                key entries), not plaintext JSON. Dashboard → Unlink or <code>whatsapp_logout</code> deletes your user directory;
+                WhatsApp can also end the session.
               </td>
             </tr>
             <tr>
-              <td>Chats, contacts, messages (SQLite index)</td>
+              <td>Chats, contacts, messages, media metadata, raw payloads (encrypted store)</td>
               <td>Search, listing, and context tools</td>
-              <td>Dashboard → Unlink or <code>whatsapp_logout</code> deletes your user directory.</td>
+              <td>
+                Encrypted at rest with your per-account data key (AES-256-GCM; no plaintext content in the database, WAL, SHM, or
+                temp files; keyed hashes back search). Bounded retention removes messages older than 30 days and keeps at most 10,000
+                stored messages per account by default, deleting expired/over-cap rows and their search-index entries during startup,
+                periodic sweeps, and writes. Dashboard → Unlink or <code>whatsapp_logout</code> deletes the whole user directory,
+                including its wrapped key file.
+              </td>
             </tr>
             <tr>
               <td>Downloaded media</td>
@@ -738,6 +748,17 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
           </tbody>
         </ScrollTable>
         <p>
+          <strong>What encryption covers.</strong> The app encrypts per-account WhatsApp credentials and the message store at rest
+          using envelope encryption: each account has a random data key wrapped with AES-256-GCM under the operator&apos;s{' '}
+          <code>HOSTED_DATA_ENCRYPTION_KEY</code> (stored only in <code>hosted/.env</code>/the deployment secret store, never in the
+          volume or repo; master-key backups are the operator&apos;s responsibility and losing the key makes encrypted data
+          unrecoverable). The running server unwraps that key in memory to decrypt messages and answer tool calls, and an operator
+          who holds the master key and volume can decrypt data; this is not client-to-server end-to-end encryption. Metadata outside
+          encryption is limited to account ids, wrapped-key metadata/schema versions, message timestamps, row counts, and keyed HMAC
+          blind indexes/search token hashes (which reveal equality/frequency patterns, not plaintext). Backups of <code>userdata</code>{' '}
+          contain ciphertext and are useless without the master key.
+        </p>
+        <p>
           The only email the service sends is for account security: a password-reset link from <strong>Forgot password</strong>, and
           a verification link when the operator has enabled email verification. With SMTP configured, reset links are single-use and
           expire after 1 hour; resetting your password signs out every session and revokes connected MCP clients, so each client must
@@ -750,11 +771,14 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
           <InfoIcon />
           <p>
             <strong>About end-to-end encryption.</strong> WhatsApp messages are end-to-end encrypted to each of your devices. On the
-            hosted service, one of those devices is the server, so it decrypts and indexes the messages it stores for you. The app does
-            not add application-level encryption at rest for message indexes or WhatsApp session credentials; they live in your
-            per-user directory on the server&apos;s volume, protected by filesystem permissions. Better Auth protects its OAuth signing
-            keys using <code>BETTER_AUTH_SECRET</code>. Message content is used only to answer your tool calls. If you need no third
-            party to hold that ability, <a href="#self-hosting">self-host</a>.
+            hosted service, one of those devices is the server, so it decrypts and indexes the messages it stores for you. The app adds
+            application-level encryption at rest: per-account data keys (wrapped with AES-256-GCM under{' '}
+            <code>HOSTED_DATA_ENCRYPTION_KEY</code>) encrypt message stores and WhatsApp session credentials, and bounded retention
+            removes old messages and their search-index entries. That protects the volume and backups at rest from someone without the
+            master key, but the running server decrypts data in memory to answer tool calls and there is no client-to-server
+            end-to-end encryption claim; treat the host/operator with the master key as able to read what it stores. Better Auth
+            protects its OAuth signing keys using <code>BETTER_AUTH_SECRET</code>. Message content is used only to answer your tool
+            calls. If you need no third party to hold that ability, <a href="#self-hosting">self-host</a>.
           </p>
         </div>
       </section>
@@ -1459,7 +1483,8 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
           title="terminal"
           code={`git clone ${repoUrl} && cd whatsapp-mcp
 cp .env.example .env && chmod 600 .env
-# set WHATSAPP_MCP_TOKEN in .env to the output of: openssl rand -hex 32
+# set WHATSAPP_MCP_TOKEN (openssl rand -hex 32)
+# and WHATSAPP_MCP_DATA_ENCRYPTION_KEY (openssl rand -base64 32; encrypts data/auth at rest)
 docker compose up -d --build
 curl http://127.0.0.1:8787/healthz
 pnpm install --frozen-lockfile && pnpm pair   # scan the QR once`}
@@ -1484,7 +1509,8 @@ pnpm install --frozen-lockfile && pnpm pair   # scan the QR once`}
           className={s.block}
           title="terminal"
           code={`cp hosted/.env.example hosted/.env
-# Edit hosted/.env: APP_URL, DOMAIN, BETTER_AUTH_SECRET, POSTGRES_PASSWORD
+# Edit hosted/.env: APP_URL, DOMAIN, BETTER_AUTH_SECRET, POSTGRES_PASSWORD,
+# HOSTED_DATA_ENCRYPTION_KEY (openssl rand -base64 32; required; encrypts userdata at rest)
 docker compose -f hosted/compose.yaml up -d --build
 docker compose -f hosted/compose.yaml --profile tls up -d --build   # with Caddy
 curl https://$DOMAIN/healthz`}
@@ -1532,11 +1558,16 @@ curl https://$DOMAIN/healthz`}
           </tbody>
         </ScrollTable>
         <p>
-          Migrations run at every boot and are idempotent; <code>node dist/server/migrate.js</code> runs them alone. Email
-          delivery is optional: configure Nightmail (recommended) with <code>HOSTED_EMAIL_PROVIDER=nightmail</code>, a workspace API
-          key in <code>NIGHTMAIL_API_KEY</code>, and <code>HOSTED_EMAIL_FROM</code>, or use SMTP via <code>HOSTED_SMTP_*</code>, for
-          password-reset and verification email. In production without an email provider those requests return{' '}
-          <code>503 email_unavailable</code>, and <code>HOSTED_REQUIRE_EMAIL_VERIFICATION=true</code> is a startup error.
+          Migrations run at every boot and are idempotent; <code>node dist/server/migrate.js</code> runs them alone. Startup also runs
+          data-protection preflight: existing plaintext per-user <code>whatsapp.db</code>/<code>auth/</code> is migrated automatically
+          to the encrypted format (credentials preserved so reconnect needs no QR; expired/over-cap messages purged) and every
+          encrypted entry is verified before the app listens. A missing or wrong <code>HOSTED_DATA_ENCRYPTION_KEY</code>, tampered
+          data, or corrupt key file fails closed with a clear error and the process does not serve or report healthy. Back up{' '}
+          <code>userdata</code> and the master key separately before upgrading. Email delivery is optional: configure Nightmail
+          (recommended) with <code>HOSTED_EMAIL_PROVIDER=nightmail</code>, a workspace API key in <code>NIGHTMAIL_API_KEY</code>, and{' '}
+          <code>HOSTED_EMAIL_FROM</code>, or use SMTP via <code>HOSTED_SMTP_*</code>, for password-reset and verification email. In
+          production without an email provider those requests return <code>503 email_unavailable</code>, and{' '}
+          <code>HOSTED_REQUIRE_EMAIL_VERIFICATION=true</code> is a startup error.
         </p>
         <ScrollTable label="Multi-user environment variables">
           <thead>
@@ -1579,6 +1610,38 @@ curl https://$DOMAIN/healthz`}
               <td>
                 Signs sessions and tokens and protects OAuth signing keys. At least 32 characters; generate with{' '}
                 <code>openssl rand -base64 48</code>.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <code>HOSTED_DATA_ENCRYPTION_KEY</code>
+              </td>
+              <td>
+                Required master key wrapping each account&apos;s random data key for the encrypted message store and WhatsApp
+                credentials at rest. 32 random bytes as base64 or hex; generate with <code>openssl rand -base64 32</code>. Keep it in{' '}
+                <code>hosted/.env</code> (mode 600) or a deployment secret store only, never in <code>userdata</code> or the same
+                backup; missing/invalid fails startup in every environment. Back it up separately: losing it makes encrypted user data
+                and backups unrecoverable.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <code>HOSTED_DATA_ENCRYPTION_KEY_ID</code>
+              </td>
+              <td>
+                Key id recorded in per-user wrapped-key envelopes (default <code>1</code>). Supports future master-key rotation;
+                changing it without re-wrapping key files fails closed.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <code>HOSTED_MESSAGE_RETENTION_DAYS</code>, <code>HOSTED_MAX_STORED_MESSAGES</code>,{' '}
+                <code>HOSTED_RETENTION_SWEEP_INTERVAL_SECONDS</code>
+              </td>
+              <td>
+                Bounded retention per account: max message age (default <code>30</code> days), message cap (default{' '}
+                <code>10000</code>), and periodic sweep interval (default <code>3600</code> s). Cleanup runs at startup, on sweeps,
+                and after writes; expired/over-cap rows and their search tokens are deleted and vacuumed on startup/sweeps.
               </td>
             </tr>
             <tr>
@@ -1690,7 +1753,9 @@ curl https://$DOMAIN/healthz`}
                 <code>HOSTED_DATA_DIR</code>
               </td>
               <td>
-                Where per-user sessions live inside the container. The image sets <code>/data</code> (volume <code>userdata</code>).
+                Where per-user sessions live inside the container: <code>users/&lt;id&gt;/key.json</code> (wrapped key envelope),
+                encrypted <code>auth/</code>, and encrypted <code>whatsapp.db</code>. The image sets <code>/data</code> (volume{' '}
+                <code>userdata</code>).
               </td>
             </tr>
             <tr>
@@ -1731,17 +1796,24 @@ curl https://$DOMAIN/healthz`}
             signing keys. Losing it invalidates every issued token; back it up on a schedule with <code>pg_dump</code>.
           </li>
           <li>
-            <code>userdata</code> holds every user&apos;s WhatsApp credentials and message index under{' '}
-            <code>users/&lt;id&gt;/</code>. Treat it as secret; losing it means everyone re-scans the QR code. Unlinking or deleting an
-            account removes that user&apos;s directory.
+            <code>userdata</code> holds every user&apos;s wrapped data key (<code>key.json</code>), encrypted WhatsApp credentials, and
+            encrypted message store under <code>users/&lt;id&gt;/</code>. The app encrypts all of it at rest (AES-256-GCM envelope
+            encryption per account), so backups of the volume are ciphertext; they still need the master key kept separately to be
+            readable. Back up <code>hosted/.env</code>/<code>HOSTED_DATA_ENCRYPTION_KEY</code> separately from the volume—losing the
+            key makes the data and backups unrecoverable. Keep <code>key.json</code> with the directory; never regenerate it over
+            existing encrypted data. Existing plaintext data is migrated automatically at startup (credentials preserved; no QR
+            re-pair needed). Unlinking or deleting an account removes that user&apos;s directory.
           </li>
           <li>
             <code>caddy_data</code> and <code>caddy_config</code> hold TLS certificates and Caddy state; keep them across restarts to
             avoid re-issuing certificates.
           </li>
           <li>
-            Upgrade with <code>git pull &amp;&amp; docker compose -f hosted/compose.yaml up -d --build</code>. Sessions reconnect at boot
-            without re-pairing. Run one app instance per deployment: sessions and rate limiters are in memory.
+            Upgrade with <code>git pull &amp;&amp; docker compose -f hosted/compose.yaml up -d --build</code> after backing up both
+            volumes and the master key. Startup migrates plaintext userdata to encrypted format (idempotent, crash-resumable) and
+            verifies every encrypted entry; a wrong/missing key fails closed before serving. Keep the pre-upgrade backup until you
+            verify health and tools, since older app versions cannot read the encrypted format. Sessions reconnect at boot without
+            re-pairing. Run one app instance per deployment: sessions and rate limiters are in memory.
           </li>
         </ul>
       </section>
@@ -1807,8 +1879,11 @@ curl https://$DOMAIN/healthz`}
             one app instance per deployment.
           </li>
           <li>
-            <strong>Storage.</strong> Message indexes and session credentials are stored on the server&apos;s volume without
-            application-level encryption at rest. Restrict access to the host and back up <code>userdata</code> with care.
+            <strong>Storage.</strong> Message stores and session credentials are encrypted at rest by the app with per-account data
+            keys wrapped by <code>HOSTED_DATA_ENCRYPTION_KEY</code> (stored outside the volume); the running process decrypts data in
+            memory to answer tool calls, so a compromised host with the key can still read data. Bounded retention removes messages
+            older than 30 days and keeps at most 10,000 per account by default. No downloaded media is persisted on hosted. Restrict
+            access to the host/secret store and back up <code>userdata</code> and the master key separately.
           </li>
         </ul>
       </section>
@@ -1852,9 +1927,10 @@ curl https://$DOMAIN/healthz`}
         </p>
         <h3 className={s.h4}>Can the service read my messages?</h3>
         <p>
-          The server decrypts and indexes messages so tools can search them, so it technically can. Data is isolated per account and
-          used only to answer your tool calls; message indexes and session credentials are not encrypted at rest by the app. Self-host
-          if you need no third party involved.
+          The server decrypts and indexes messages so tools can search them, so it technically can while running; an operator who also
+          holds the master key can decrypt the at-rest store and backups. On disk, message stores and session credentials are encrypted
+          per account (AES-256-GCM envelope encryption) and limited by retention (30 days/10,000 messages by default). Data is isolated
+          per account and used only to answer your tool calls. Self-host if you need no third party involved.
         </p>
         <h3 className={s.h4}>Does it work with WhatsApp Business?</h3>
         <p>
@@ -1882,10 +1958,11 @@ curl https://$DOMAIN/healthz`}
         </p>
         <h3 className={s.h4}>How do I remove everything?</h3>
         <p>
-          Dashboard → Unlink removes your WhatsApp session, message index, credentials, and stored media from the server, and turns
-          sending off. Dashboard → Delete account goes further: it unlinks WhatsApp and erases your account, sign-in records,
-          sessions, connected-client consents and tokens, and all stored WhatsApp data. Deletion cannot be undone. Also remove the
-          device on your phone under Linked devices.
+          Dashboard → Unlink removes your WhatsApp session, encrypted message store, credentials, wrapped data key, and stored media
+          from the server, and turns sending off. Dashboard → Delete account goes further: it unlinks WhatsApp and erases your account,
+          sign-in records, sessions, connected-client consents and tokens, and all stored WhatsApp data (encrypted store, credentials,
+          and key file). Deletion cannot be undone. Messages also expire automatically per retention (30 days and 10,000 messages per
+          account by default). Also remove the device on your phone under Linked devices.
         </p>
         <h3 className={s.h4}>My assistant says it&apos;s not connected.</h3>
         <p>

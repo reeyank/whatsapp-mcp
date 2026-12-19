@@ -1,6 +1,7 @@
 # Single-container self-hosted deployment. See docs/hosting.md.
 #
-#   cp .env.example .env   # set WHATSAPP_MCP_TOKEN (openssl rand -hex 32)
+#   cp .env.example .env   # set WHATSAPP_MCP_TOKEN (openssl rand -hex 32) and
+#                          # WHATSAPP_MCP_DATA_ENCRYPTION_KEY (openssl rand -base64 32)
 #   docker compose up -d --build
 #   curl http://127.0.0.1:8787/healthz
 #
@@ -45,5 +46,8 @@ services:
         max-file: "3"
 
 volumes:
-  # Holds auth/ (the linked-device session), whatsapp.db, and media/. Secret.
+  # Holds key.json (wrapped per-user DEK), encrypted auth/ and whatsapp.db, and
+  # explicitly downloaded media/ files (plaintext). Secret; back up the volume encrypted
+  # and keep WHATSAPP_MCP_DATA_ENCRYPTION_KEY separately. Legacy plaintext data is
+  # migrated to encrypted format automatically at startup.
   whatsapp-data:

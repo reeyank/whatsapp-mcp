@@ -1,4 +1,7 @@
 # syntax=docker/dockerfile:1
+# Self-hosted image. Requires WHATSAPP_MCP_TOKEN and WHATSAPP_MCP_DATA_ENCRYPTION_KEY
+# in the environment/.env (32 random bytes, base64 or hex; missing/invalid fails startup).
+# Existing plaintext /data is migrated to encrypted at-rest format on startup.
 FROM node:24-slim AS build
 WORKDIR /app
 RUN npm install -g pnpm@9.15.9
