@@ -2,8 +2,9 @@
 # Hosted multi-tenant image. Build from the repository root:
 #   docker build -f hosted/Dockerfile -t whatsapp-mcp-hosted .
 # Production runbook: docs/hosted-architecture.md#deployment. Requires APP_URL, BETTER_AUTH_SECRET,
-# HOSTED_DATA_ENCRYPTION_KEY, DATABASE_URL, and PostgreSQL; SMTP is required for password reset/
-# verification in production. Existing plaintext userdata migrates automatically on startup.
+# HOSTED_DATA_ENCRYPTION_KEY, DATABASE_URL, and PostgreSQL; configure Nightmail or SMTP email
+# delivery for password reset/verification in production. Existing plaintext userdata migrates
+# automatically on startup.
 # Run a single replica per deployment (Baileys sessions and rate limits are in-process).
 FROM node:24-slim AS build
 WORKDIR /repo

@@ -1,0 +1,42 @@
+name: Feature request
+description: Suggest an improvement for the hosted service, self-hosted server, or docs.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Hosted service
+        - Self-hosted server
+        - MCP tools / clients
+        - Security, encryption, or retention
+        - Documentation
+        - Developer experience / deployment
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what is missing or awkward today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the change you would like, including alternatives you considered.
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and constraints
+      description: Note any effect on hosted vs self-hosted behavior, account auth (email/password + OAuth only), docs, or tests.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy checklist
+      options:
+        - label: I included no tokens, secrets, QR codes, phone numbers, real chat data, or other private data.
+          required: true

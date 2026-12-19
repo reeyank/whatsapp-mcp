@@ -2,9 +2,17 @@
   "name": "whatsapp-mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "Self-hosted WhatsApp MCP server (Streamable HTTP + stdio bridge)",
+  "description": "WhatsApp MCP server: connect WhatsApp to Claude, Codex, OpenCode, and other MCP clients (hosted or self-hosted)",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "homepage": "https://whatsapp.reeyan.md",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reeyank/whatsapp-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/reeyank/whatsapp-mcp/issues"
+  },
   "engines": {
     "node": ">=24"
   },
@@ -23,6 +31,8 @@
     "dist"
   ],
   "scripts": {
+    "init:env": "node scripts/init-env.mjs",
+    "init:env:hosted": "node scripts/init-env.mjs --hosted",
     "dev": "tsx watch --env-file-if-exists=.env src/cli.ts serve",
     "start": "node --env-file-if-exists=.env dist/cli.js serve",
     "stdio": "node --env-file-if-exists=.env dist/cli.js stdio",

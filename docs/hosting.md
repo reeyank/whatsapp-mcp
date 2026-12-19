@@ -1,6 +1,6 @@
 # Hosting
 
-How to run the whatsapp-mcp server on your own Mac, keep it private, pair it with WhatsApp, and reach it from other machines. Client configuration is in [clients.md](clients.md).
+How to run the whatsapp-mcp server on your own machine (bare Node or Docker), keep it private, pair it with WhatsApp, and reach it from other machines. Client configuration is in [clients.md](clients.md). To self-host the multi-tenant hosted stack (accounts, OAuth, Postgres, email), see [hosted-architecture.md](hosted-architecture.md#deployment).
 
 One process, `whatsapp-mcp serve`, holds the single WhatsApp linked-device session. It serves MCP over Streamable HTTP at `http://127.0.0.1:8787/mcp` (bearer token required) and an unauthenticated health check at `/healthz`. Clients that only speak stdio use `whatsapp-mcp stdio`, a relay to that HTTP server. Never run a second server against the same data directory.
 
@@ -19,6 +19,12 @@ All configuration is environment variables. Bare-metal scripts read `.env` in th
 ```bash
 cp .env.example .env
 chmod 600 .env
+```
+
+Or generate `.env` with a random token and data-encryption key already filled in (refuses to overwrite an existing `.env`):
+
+```bash
+pnpm init:env          # node scripts/init-env.mjs
 ```
 
 | Variable | Default | Notes |
@@ -55,13 +61,14 @@ export WHATSAPP_MCP_TOKEN="$(security find-generic-password -a "$USER" -s whatsa
 
 **The token is the account.** Anyone holding it can read every synced chat, send messages as you, start pairing, and log the device out. Treat it like a password: never commit it, never paste it into chat, and rotate it (edit `.env`, restart, update clients) if it leaks.
 
-## Run on the Mac (bare metal)
+## Run with Node (bare metal)
 
 ```bash
 git clone https://github.com/reeyank/whatsapp-mcp.git && cd whatsapp-mcp
 pnpm install --frozen-lockfile
 pnpm build
-cp .env.example .env && chmod 600 .env   # then set WHATSAPP_MCP_TOKEN and WHATSAPP_MCP_DATA_ENCRYPTION_KEY
+pnpm init:env                            # generates .env (mode 600) with token + master key
+# or: cp .env.example .env && chmod 600 .env, then fill in WHATSAPP_MCP_TOKEN and WHATSAPP_MCP_DATA_ENCRYPTION_KEY
 pnpm start                               # node --env-file-if-exists=.env dist/cli.js serve
 ```
 
@@ -94,7 +101,8 @@ Bare metal resolves `WHATSAPP_MCP_DATA_DIR` against the directory you start in, 
 `compose.yaml` builds the image from the `Dockerfile`, keeps state in a named volume, and restarts the container unless you stop it.
 
 ```bash
-cp .env.example .env && chmod 600 .env   # set WHATSAPP_MCP_TOKEN and WHATSAPP_MCP_DATA_ENCRYPTION_KEY
+pnpm init:env                            # generates .env (mode 600) with token + master key
+# or: cp .env.example .env && chmod 600 .env, then fill in WHATSAPP_MCP_TOKEN and WHATSAPP_MCP_DATA_ENCRYPTION_KEY
 docker compose up -d --build
 docker compose ps                        # STATUS shows (healthy) after the first check
 docker compose logs -f
@@ -103,7 +111,7 @@ curl http://127.0.0.1:8787/healthz
 
 What the compose file sets:
 
-- **Port:** published as `127.0.0.1:${WHATSAPP_MCP_PORT:-8787}:8787`, so only this Mac can connect. Inside the container the server binds `0.0.0.0`, which it must for Docker's port forwarding to reach it; the host-side `127.0.0.1` is what keeps it private. Do not change it to `8787:8787`, which listens on every interface.
+- **Port:** published as `127.0.0.1:${WHATSAPP_MCP_PORT:-8787}:8787`, so only this machine can connect. Inside the container the server binds `0.0.0.0`, which it must for Docker's port forwarding to reach it; the host-side `127.0.0.1` is what keeps it private. Do not change it to `8787:8787`, which listens on every interface.
 - **Environment:** everything from `.env`, with `WHATSAPP_MCP_HOST=0.0.0.0`, `WHATSAPP_MCP_PORT=8787`, and `WHATSAPP_MCP_DATA_DIR=/data` forced so a bare-metal `.env` works unchanged. `WHATSAPP_MCP_TRANSPORT` defaults to `baileys` and `WHATSAPP_MCP_READ_ONLY` to `false`; set either in `.env` to change it.
 - **State:** volume `whatsapp-mcp_whatsapp-data` mounted at `/data` and owned by the image's non-root `node` user.
 - **Health:** `GET /healthz` every 30 seconds.
@@ -151,19 +159,38 @@ The self-hosted server uses the same envelope-encryption implementation as the h
 
 This is the layout from [architecture.md](architecture.md#data-directory). The server creates the directory owner-only (0700), `key.json` and encrypted entries/database 0600. Legacy plaintext `auth/*.json` and `whatsapp.db` are migrated automatically at startup and removed. `$WHATSAPP_MCP_DATA_DIR` is `<repo>/data` for `pnpm start` from the repo root and `/data` (volume `whatsapp-mcp_whatsapp-data`) under Compose. `.gitignore` and `.dockerignore` exclude `data/`, `auth/`, databases, and QR files.
 
-Treat the directory and master key as secret. Back up the data directory encrypted and keep `WHATSAPP_MCP_DATA_ENCRYPTION_KEY` separately (never only inside the same backup archive). Stop the server first so SQLite is consistent:
+### Backups and restore
+
+Treat the directory and master key as secret. Stop the server first so SQLite is consistent, back up the data directory or volume, and keep `WHATSAPP_MCP_DATA_ENCRYPTION_KEY` separately (password manager or secret store—never only inside the same backup archive).
+
+Bare metal, from the repo root (adjust `data` if `WHATSAPP_MCP_DATA_DIR` is elsewhere):
 
 ```bash
-# Bare metal (encrypted contents; store the master key separately and securely)
+# Backup (server stopped)
 tar czf ~/whatsapp-mcp-backup.tgz -C data .
 
-# Docker Compose
+# Restore into a fresh ./data (server stopped; same WHATSAPP_MCP_DATA_ENCRYPTION_KEY and key id)
+rm -rf data && mkdir -m 700 data
+tar xzf ~/whatsapp-mcp-backup.tgz -C data
+```
+
+Docker Compose, from the repo root (the volume name below assumes the default Compose project name `whatsapp-mcp`; if you use `-p <project>`, substitute `<project>_whatsapp-data`):
+
+```bash
+# Backup (service stopped)
 docker compose stop
-docker run --rm -v whatsapp-mcp_whatsapp-data:/data:ro -v "$HOME":/backup node:24-slim   tar czf /backup/whatsapp-mcp-backup.tgz -C /data .
+docker run --rm -v whatsapp-mcp_whatsapp-data:/data:ro -v "$HOME":/backup node:24-slim \
+  tar czf /backup/whatsapp-mcp-backup.tgz -C /data .
+docker compose start
+
+# Restore into the stopped service (same WHATSAPP_MCP_DATA_ENCRYPTION_KEY and key id)
+docker compose stop
+docker run --rm -v whatsapp-mcp_whatsapp-data:/data -v "$HOME":/backup:ro node:24-slim \
+  sh -c 'find /data -mindepth 1 -delete && tar xzf /backup/whatsapp-mcp-backup.tgz -C /data && chown -R node:node /data'
 docker compose start
 ```
 
-Restore with the same `WHATSAPP_MCP_DATA_ENCRYPTION_KEY` (and key id); restoring a volume with a different key fails closed and cannot decrypt data. A backup taken from a legacy plaintext deployment is still plaintext—handle/store it accordingly before the first encrypted startup migrates the live directory. Losing `auth/` (or the key) means pairing again; losing `whatsapp.db` loses history that WhatsApp will not fully resend.
+Restoring with the same `WHATSAPP_MCP_DATA_ENCRYPTION_KEY` and key id (`WHATSAPP_MCP_DATA_ENCRYPTION_KEY_ID`, default `1`) decrypts the data; a different key fails closed and cannot decrypt it. A backup taken from a legacy plaintext deployment is still plaintext—handle and store it accordingly before the first encrypted startup migrates the live directory. Losing `auth/` (or the master key) means pairing again; losing `whatsapp.db` loses history that WhatsApp will not fully resend. Back up the master key separately from the backup archive.
 
 ## First-time pairing
 
@@ -201,7 +228,7 @@ The server only listens on `127.0.0.1`. To reach it from another machine, put an
 
 | Option | Reachable from | Works with |
 | --- | --- | --- |
-| Tailscale Serve (recommended) | Devices signed in to your tailnet | Claude Code, Codex, OpenCode, Claude Desktop's local bridge on other Macs; Capy threads on machines in the tailnet |
+| Tailscale Serve (recommended) | Devices signed in to your tailnet | Claude Code, Codex, OpenCode, Claude Desktop's local bridge on other machines; Capy threads on machines in the tailnet |
 | Tailscale Funnel or Cloudflare Tunnel | The public internet | Everything above, plus cloud-brokered clients: claude.ai custom connectors and Capy Streamable HTTP servers |
 
 ### Tailscale Serve (private, recommended)
@@ -209,7 +236,7 @@ The server only listens on `127.0.0.1`. To reach it from another machine, put an
 Tailscale Serve proxies an HTTPS URL on your tailnet to the local port and handles certificates.
 
 1. In the Tailscale admin console, enable MagicDNS and HTTPS certificates (DNS page).
-2. Start Tailscale on the Mac and proxy the server:
+2. Start Tailscale on the server machine and proxy the server:
 
    ```bash
    tailscale up
@@ -232,7 +259,7 @@ Tailscale Serve proxies an HTTPS URL on your tailnet to the local port and handl
    curl https://<machine>.<tailnet>.ts.net/healthz
    ```
 
-Stop serving with `tailscale serve --https=443 off` (or `tailscale serve reset` to clear all Serve config). Tailscale ACLs decide which tailnet devices can reach the Mac at all.
+Stop serving with `tailscale serve --https=443 off` (or `tailscale serve reset` to clear all Serve config). Tailscale ACLs decide which tailnet devices can reach the server at all.
 
 ### Public HTTPS: Tailscale Funnel or Cloudflare Tunnel
 

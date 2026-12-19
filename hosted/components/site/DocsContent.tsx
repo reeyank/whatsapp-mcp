@@ -760,10 +760,11 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
         </p>
         <p>
           The only email the service sends is for account security: a password-reset link from <strong>Forgot password</strong>, and
-          a verification link when the operator has enabled email verification. With SMTP configured, reset links are single-use and
-          expire after 1 hour; resetting your password signs out every session and revokes connected MCP clients, so each client must
-          re-authorize. Without SMTP configured, a production deployment returns <code>503 email_unavailable</code> for these requests
-          instead of sending mail (local development logs the link). Sign-up signs you in immediately unless the operator set{' '}
+          a verification link when the operator has enabled email verification. With email delivery configured (Nightmail or SMTP),
+          reset links are single-use and expire after 1 hour; resetting your password signs out every session and revokes connected
+          MCP clients, so each client must re-authorize. Without an email provider configured, a production deployment returns{' '}
+          <code>503 email_unavailable</code> for these requests instead of sending mail (local development logs the link). Sign-up
+          signs you in immediately unless the operator set{' '}
           <code>HOSTED_REQUIRE_EMAIL_VERIFICATION=true</code>, in which case you must click the emailed verification link before
           signing in.
         </p>
@@ -1476,23 +1477,26 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
 
         <SubHeading id="selfhost-single">Single-user server</SubHeading>
         <p>
-          Requires Docker with Compose, and Node 24 with pnpm for the one-time pairing helper.
+          Requires Docker with Compose, and Node 24+ with pnpm 9 for the one-time setup and pairing helper. You can also copy{' '}
+          <code>.env.example</code> to <code>.env</code>, generate the two secrets with <code>openssl</code>, and pair through any
+          MCP client.
         </p>
         <CodeBlock
           className={s.block}
           title="terminal"
           code={`git clone ${repoUrl} && cd whatsapp-mcp
-cp .env.example .env && chmod 600 .env
-# set WHATSAPP_MCP_TOKEN (openssl rand -hex 32)
-# and WHATSAPP_MCP_DATA_ENCRYPTION_KEY (openssl rand -base64 32; encrypts data/auth at rest)
+pnpm install --frozen-lockfile
+pnpm init:env   # creates .env (mode 600) with WHATSAPP_MCP_TOKEN + WHATSAPP_MCP_DATA_ENCRYPTION_KEY
 docker compose up -d --build
 curl http://127.0.0.1:8787/healthz
-pnpm install --frozen-lockfile && pnpm pair   # scan the QR once`}
+pnpm pair       # scan the QR drawn in the terminal once`}
         />
         <p>
           The port is published on <code>127.0.0.1</code> only. Clients send <code>Authorization: Bearer &lt;token&gt;</code>; set{' '}
-          <code>WHATSAPP_MCP_READ_ONLY=true</code> to hide the send tools. For other machines, use Tailscale Serve, or Tailscale Funnel
-          or a Cloudflare Tunnel for cloud clients. Full guide:{' '}
+          <code>WHATSAPP_MCP_READ_ONLY=true</code> to hide the send tools. Back up{' '}
+          <code>WHATSAPP_MCP_DATA_ENCRYPTION_KEY</code> separately from the data volume—losing it makes encrypted data unrecoverable—and
+          stop the server before backing up the volume or <code>./data</code>. For other machines, use Tailscale Serve, or Tailscale
+          Funnel or a Cloudflare Tunnel for cloud clients. Full guide:{' '}
           <a href={`${repoUrl}/blob/main/docs/hosting.md`} target="_blank" rel="noreferrer noopener">
             docs/hosting.md in the repo
           </a>
@@ -1508,9 +1512,9 @@ pnpm install --frozen-lockfile && pnpm pair   # scan the QR once`}
         <CodeBlock
           className={s.block}
           title="terminal"
-          code={`cp hosted/.env.example hosted/.env
-# Edit hosted/.env: APP_URL, DOMAIN, BETTER_AUTH_SECRET, POSTGRES_PASSWORD,
-# HOSTED_DATA_ENCRYPTION_KEY (openssl rand -base64 32; required; encrypts userdata at rest)
+          code={`pnpm init:env:hosted   # creates hosted/.env (mode 600) with BETTER_AUTH_SECRET, POSTGRES_PASSWORD, HOSTED_DATA_ENCRYPTION_KEY
+# or: cp hosted/.env.example hosted/.env && chmod 600 hosted/.env and fill in the secrets yourself
+# Edit hosted/.env: APP_URL=https://<domain>, DOMAIN=<domain>, email provider (Nightmail or SMTP)
 docker compose -f hosted/compose.yaml up -d --build
 docker compose -f hosted/compose.yaml --profile tls up -d --build   # with Caddy
 curl https://$DOMAIN/healthz`}
@@ -1688,7 +1692,7 @@ curl https://$DOMAIN/healthz`}
                 <code>nightmail</code> (recommended), <code>smtp</code>, or <code>log</code> (development only; fails closed in
                 production). When unset, <code>NIGHTMAIL_API_KEY</code> selects Nightmail, SMTP settings select SMTP, and otherwise
                 links are logged locally. <code>HOSTED_EMAIL_FROM</code> is the sender, e.g.{' '}
-                <code>WhatsApp MCP &lt;noreply@reeyan.md&gt;</code>; required for Nightmail and accepted for SMTP when{' '}
+                <code>WhatsApp MCP &lt;noreply@example.com&gt;</code>; required for Nightmail and accepted for SMTP when{' '}
                 <code>HOSTED_SMTP_FROM</code> is unset.
               </td>
             </tr>
@@ -1698,7 +1702,8 @@ curl https://$DOMAIN/healthz`}
               </td>
               <td>
                 Nightmail HTTP API provider for password reset and verification. Create a lasting workspace API key in the Nightmail
-                dashboard with send permission limited to the verified sending domain (for example <code>reeyan.md</code>); keep it
+                dashboard with send permission limited to the sending domain you verified there (for example{' '}
+                <code>your-domain.com</code>); keep it
                 in <code>hosted/.env</code> and never commit it. <code>NIGHTMAIL_API_URL</code> defaults to{' '}
                 <code>https://nightmail.dev</code>. Sends are JSON <code>POST /v1/emails/send</code> with{' '}
                 <code>kind: &quot;transactional&quot;</code> and a 10 s timeout.
@@ -1710,9 +1715,10 @@ curl https://$DOMAIN/healthz`}
                 <code>HOSTED_SMTP_USER</code>, <code>HOSTED_SMTP_PASS</code>, <code>HOSTED_SMTP_FROM</code>
               </td>
               <td>
-                SMTP relay alternative for password reset and verification email. Host requires FROM; user and password must be set
-                together; port 587 uses STARTTLS and 465 uses implicit TLS. Outside production, an unset provider logs links instead
-                of sending; in production, email flows return 503 and no link is logged.
+                SMTP relay alternative for password reset and verification email. Works with any SMTP relay (for example Resend&apos;s
+                SMTP endpoint). Host requires FROM; user and password must be set together; port 587 uses STARTTLS and 465 uses
+                implicit TLS. Outside production, an unset provider logs links instead of sending; in production, email flows return
+                503 and no link is logged.
               </td>
             </tr>
             <tr>
@@ -1858,12 +1864,12 @@ curl https://$DOMAIN/healthz`}
             already-issued access token can keep working until it expires (15 minutes by default).
           </li>
           <li>
-            <strong>Account management is self-serve but minimal.</strong> Reset your password by email from the sign-in page (with
-            SMTP configured), verify your email when the operator enables or requires it, unlink WhatsApp, and delete your account in
-            the dashboard danger zone; deletion unlinks WhatsApp and immediately erases your account, sessions, OAuth records, and
-            stored WhatsApp data. There is no admin or support console and no two-factor authentication. In production without SMTP,
-            password-reset and verification requests return <code>503 email_unavailable</code>; resetting a password signs out every
-            session and connected client.
+            <strong>Account management is self-serve but minimal.</strong> Reset your password by email from the sign-in page (when
+            email delivery is configured with Nightmail or SMTP), verify your email when the operator enables or requires it, unlink
+            WhatsApp, and delete your account in the dashboard danger zone; deletion unlinks WhatsApp and immediately erases your
+            account, sessions, OAuth records, and stored WhatsApp data. There is no admin or support console and no two-factor
+            authentication. Without an email provider in production, password-reset and verification requests return{' '}
+            <code>503 email_unavailable</code>; resetting a password signs out every session and connected client.
           </li>
           <li>
             <strong>No admin scope.</strong> <code>whatsapp_start_pairing</code> and <code>whatsapp_logout</code> are available to any
@@ -1946,10 +1952,11 @@ curl https://$DOMAIN/healthz`}
         <h3 className={s.h4}>How do I reset my password or verify my email?</h3>
         <p>
           On the sign-in page, <Link href="/forgot-password">Forgot password?</Link> sends a single-use reset link to your account email
-          when the deployment has SMTP configured; the link expires after 1 hour, and resetting signs out every session and revokes
-          connected clients, so each has to be authorized again. Email verification is optional for the operator: with{' '}
-          <code>HOSTED_REQUIRE_EMAIL_VERIFICATION=true</code>, click the emailed verification link before email/password sign-in. In
-          production without SMTP, reset and verification requests return <code>503 email_unavailable</code> instead of sending mail.
+          when the deployment has email delivery configured (Nightmail or SMTP); the link expires after 1 hour, and resetting signs
+          out every session and revokes connected clients, so each has to be authorized again. Email verification is optional for the
+          operator: with <code>HOSTED_REQUIRE_EMAIL_VERIFICATION=true</code>, click the emailed verification link before email/password
+          sign-in. Without an email provider in production, reset and verification requests return{' '}
+          <code>503 email_unavailable</code> instead of sending mail.
         </p>
         <h3 className={s.h4}>How do I remove everything?</h3>
         <p>

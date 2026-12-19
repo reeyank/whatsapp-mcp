@@ -22,7 +22,7 @@ All timestamps are ISO-8601 strings. All ids are strings. Nullable fields are al
 
 ## Tools
 
-Access: `read` (always listed), `send` (hidden when `WHATSAPP_MCP_READ_ONLY=true`), `admin` (pairing/session). Wave: which delivery wave defined the handler; every tool is implemented.
+Access: `read` (always listed), `send` (hidden when `WHATSAPP_MCP_READ_ONLY=true`), `admin` (pairing/session).
 
 Tool results carry the output object both as `structuredContent` and as the first content block (JSON text). Some tools append an `image` block after it (see below). Errors are `isError: true` with a `<code>: <message>` text. Codes:
 
@@ -34,19 +34,19 @@ Tool results carry the output object both as `structuredContent` and as the firs
 
 Input that fails the schema (wrong types, `limit` out of range, `confirm` not `true`, a non-ISO `before`) is rejected by the SDK as an `isError` result before the handler runs. Calling a send tool on a read-only server is a JSON-RPC "tool not found" error.
 
-| Tool | Access | Wave | Input | Output |
-| --- | --- | --- | --- | --- |
-| `whatsapp_get_status` | read | 1 | `{}` | `{ status: ConnectionStatus }` |
-| `whatsapp_start_pairing` | admin | 1 | `method` (`qr` default, or `phone_code`), `phoneNumber?` (digits with country code; required for `phone_code`) | `{ status, challenge: PairingChallenge \| null }` (null when already connected) |
-| `whatsapp_logout` | admin | 2 | `confirm: true` | `{ status }` |
-| `whatsapp_list_chats` | read | 2 | `query?`, `kind?`, `unreadOnly=false`, `includeArchived=false`, `limit=20` (max 100), `cursor?` | `{ chats: Chat[], nextCursor }` |
-| `whatsapp_search_contacts` | read | 2 | `query`, `limit=10` (max 50) | `{ contacts: Contact[] }` |
-| `whatsapp_list_messages` | read | 2 | `chatId`, `before?`, `after?`, `limit=50` (max 200), `cursor?` | `{ messages: Message[], nextCursor }` (newest first) |
-| `whatsapp_search_messages` | read | 2 | `query` (FTS5: phrases, `prefix*`), `chatId?`, `senderId?`, `after?`, `before?`, `hasMedia?`, `limit=20` (max 100), `cursor?` | `{ results: { message, snippet }[], nextCursor }` |
-| `whatsapp_get_message` | read | 2 | `chatId`, `messageId`, `contextBefore=5`, `contextAfter=5` (max 50 each) | `{ message, quoted: Message \| null, before: Message[], after: Message[] }` |
-| `whatsapp_send_text` | send | 2 | `chatId`, `text` (1-65536 chars), `replyTo?` (message id) | `{ message: Message }` |
-| `whatsapp_send_media` | send | 2 | `chatId`, `kind` (MediaKind), `source`, `caption?`, `replyTo?` | `{ message: Message }` |
-| `whatsapp_download_media` | read | 2 | `chatId`, `messageId`, `maxInlineBytes=2000000` (max 10 MB) | `{ media: MediaInfo, inline, dataBase64, savedPath }` |
+| Tool | Access | Input | Output |
+| --- | --- | --- | --- |
+| `whatsapp_get_status` | read | `{}` | `{ status: ConnectionStatus }` |
+| `whatsapp_start_pairing` | admin | `method` (`qr` default, or `phone_code`), `phoneNumber?` (digits with country code; required for `phone_code`) | `{ status, challenge: PairingChallenge \| null }` (null when already connected) |
+| `whatsapp_logout` | admin | `confirm: true` | `{ status }` |
+| `whatsapp_list_chats` | read | `query?`, `kind?`, `unreadOnly=false`, `includeArchived=false`, `limit=20` (max 100), `cursor?` | `{ chats: Chat[], nextCursor }` |
+| `whatsapp_search_contacts` | read | `query`, `limit=10` (max 50) | `{ contacts: Contact[] }` |
+| `whatsapp_list_messages` | read | `chatId`, `before?`, `after?`, `limit=50` (max 200), `cursor?` | `{ messages: Message[], nextCursor }` (newest first) |
+| `whatsapp_search_messages` | read | `query` (phrases, `prefix*`; case- and accent-insensitive), `chatId?`, `senderId?`, `after?`, `before?`, `hasMedia?`, `limit=20` (max 100), `cursor?` | `{ results: { message, snippet }[], nextCursor }` |
+| `whatsapp_get_message` | read | `chatId`, `messageId`, `contextBefore=5`, `contextAfter=5` (max 50 each) | `{ message, quoted: Message \| null, before: Message[], after: Message[] }` |
+| `whatsapp_send_text` | send | `chatId`, `text` (1-65536 chars), `replyTo?` (message id) | `{ message: Message }` |
+| `whatsapp_send_media` | send | `chatId`, `kind` (MediaKind), `source`, `caption?`, `replyTo?` | `{ message: Message }` |
+| `whatsapp_download_media` | read | `chatId`, `messageId`, `maxInlineBytes=2000000` (max 10 MB) | `{ media: MediaInfo, inline, dataBase64, savedPath }` |
 
 `source` for `whatsapp_send_media` is one of:
 

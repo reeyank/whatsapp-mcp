@@ -4,7 +4,7 @@
   "private": true,
   "description": "Multi-tenant hosted WhatsApp MCP: Better Auth OAuth, per-user WhatsApp sessions, Next.js UI",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "node": ">=24"
   },
