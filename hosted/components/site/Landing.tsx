@@ -265,13 +265,6 @@ export function Landing() {
             </a>
           </nav>
           <div className={s.headerActions}>
-            <ThemeToggle className={s.themeBtn} />
-            <Link className={`${s.headerLink} ${s.hideMobile}`} href="/sign-in">
-              Sign in
-            </Link>
-            <Link className={s.headerCta} href="/sign-up">
-              Get started
-            </Link>
             <button
               ref={menuButtonRef}
               className={s.menuBtn}
@@ -283,12 +276,19 @@ export function Landing() {
             >
               <MenuIcon />
             </button>
+            <ThemeToggle className={s.themeBtn} />
+            <Link className={`${s.headerLink} ${s.hideMobile}`} href="/sign-in">
+              Sign in
+            </Link>
+            <Link className={s.headerCta} href="/sign-up">
+              Get started
+            </Link>
           </div>
         </div>
       </header>
 
       {menuOpen ? (
-        <div id="mobile-menu" className={s.mobileMenu}>
+        <nav id="mobile-menu" className={s.mobileMenu} aria-label="Mobile navigation">
           <ul>
             <li>
               <Link href="/docs" onClick={closeMenu}>
@@ -329,7 +329,7 @@ export function Landing() {
               Get started
             </Link>
           </div>
-        </div>
+        </nav>
       ) : null}
 
       <main id="main" tabIndex={-1}>
