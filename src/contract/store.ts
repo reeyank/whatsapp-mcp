@@ -40,9 +40,11 @@ export interface StoredMessage {
 }
 
 /**
- * Persistence and search, implemented in Wave 2 on SQLite (node:sqlite with
- * FTS5). The store is the read side for every list/search/get tool; it is fed
- * exclusively by `apply(event)` from the transport subscription.
+ * Persistence and search contract implemented by the encrypted SQLite store
+ * (node:sqlite with keyed HMAC search; see src/security/store.ts). The legacy
+ * plaintext reference store uses FTS5 for migration and tests. The store is the
+ * read side for every list/search/get tool; it is fed exclusively by
+ * `apply(event)` from the transport subscription.
  */
 export interface MessageStore {
   apply(event: TransportEvent): void;

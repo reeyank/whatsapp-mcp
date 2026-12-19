@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-The latest `main` and `0.1.x` releases receive security fixes. The hosted reference deployment at [https://whatsapp.reeyan.md](https://whatsapp.reeyan.md) tracks `main`.
+Security fixes are made on the latest `main` and included in the next release. The hosted reference deployment at [https://whatsapp.reeyan.md](https://whatsapp.reeyan.md) tracks `main`.
 
 ## Reporting a vulnerability
 

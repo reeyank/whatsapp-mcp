@@ -322,7 +322,7 @@ Not covered by automated tests: real email delivery (a Nightmail API call with a
 
 ## Operational notes and known constraints
 
-- **Reference deployment:** [https://whatsapp.reeyan.md](https://whatsapp.reeyan.md) is live with email/password accounts, OAuth 2.1 MCP clients, encrypted per-user data, and Nightmail transactional email. Deployment secrets, DNS, and mail credentials stay outside the repo.
+- **Reference deployment:** [https://whatsapp.reeyan.md](https://whatsapp.reeyan.md) is live with email/password accounts, OAuth 2.1 MCP clients, encrypted per-user data, and Nightmail configured for transactional email. Deployment secrets, DNS, and mail credentials stay outside the repo.
 - **Operator checklist for a new deployment:** point DNS, configure TLS (Caddy or an external proxy), configure a Nightmail or SMTP sender on a verified domain, review DCR and sign-up settings and the limits above, then run the production verification checklist. None of these secrets live in the repo.
 - **Manual checks still recommended:** live per-user Baileys QR pairing, end-to-end password-reset/verification email delivery, Claude custom-connector installation, and backup/restore drills. No independent security audit or penetration test has been completed yet.
 - **Open decisions:** whether to keep DCR enabled and whether to move MCP to `legacy: "reject"` once all supported clients speak 2026-07-28. Email flow rate limits are in memory, and there is no admin/support console or two-factor authentication.
