@@ -1,80 +1,109 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { copyText } from '../app/clipboard';
 import { useSiteConfig } from './SiteConfigProvider';
-import { CodeBlock } from './CodeBlock';
+import { DitheredSky } from './DitheredSky';
 import { ThemeToggle } from './ThemeToggle';
 import { buildClaudeConnectorUrl, CLAUDE_CONNECTOR_NAME } from '../../lib/claude-connector';
-import {
-  BrandMark,
-  CheckCircleIcon,
-  EyeIcon,
-  GitHubIcon,
-  GridIcon,
-  InfoIcon,
-  KeyIcon,
-  LockIcon,
-  MenuIcon,
-  PhoneIcon,
-  Ticks,
-  TrashIcon,
-  WarningIcon,
-} from './Icons';
-import chrome from './SiteChrome.module.css';
-import ui from './SiteUi.module.css';
+import { BrandMark, CheckIcon, CopyIcon, InfoIcon, MenuIcon, Ticks } from './Icons';
 import s from './Landing.module.css';
 
-const delay = (ms: number) => ({ '--d': ms }) as CSSProperties;
-
-function MailGlyph() {
+function LinkIcon({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-      <rect x="1.5" y="3.5" width="13" height="9" rx="1.5" />
-      <path d="M2 4.5l6 4.5 6-4.5" />
+    <svg className={className} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <path d="M8.2 11.8a3.5 3.5 0 0 0 5 0l2.1-2.1a3.5 3.5 0 0 0-5-5l-1 1" strokeLinecap="round" />
+      <path d="M11.8 8.2a3.5 3.5 0 0 0-5 0l-2.1 2.1a3.5 3.5 0 0 0 5 5l1-1" strokeLinecap="round" />
     </svg>
   );
 }
 
-function FakeQr({ seed = 7 }: { seed?: number }) {
-  const n = 29;
-  let s = seed;
-  const rnd = () => {
-    s = (s * 16807) % 2147483647;
-    return s / 2147483647;
-  };
-  const cells: ReactNode[] = [];
-  for (let y = 0; y < n; y += 1) {
-    for (let x = 0; x < n; x += 1) {
-      const inFinder = (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9);
-      if (inFinder) continue;
-      if (rnd() > 0.52) cells.push(<rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" />);
-    }
-  }
-  const finder = (key: string, x: number, y: number) => (
-    <g key={key}>
-      <rect x={x + 0.5} y={y + 0.5} width="6" height="6" rx="1.4" fill="none" stroke="currentColor" strokeWidth="1" />
-      <rect x={x + 2} y={y + 2} width="3" height="3" rx="0.7" fill="currentColor" />
-    </g>
-  );
+function ExternalIcon({ className }: { className?: string }) {
   return (
-    <svg viewBox="-2 -2 33 33" aria-hidden="true" fill="currentColor">
-      {cells}
-      {finder('tl', 0, 0)}
-      {finder('tr', n - 7, 0)}
-      {finder('bl', 0, n - 7)}
+    <svg className={className} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <path d="M5 11l6-6M6.5 5H11v4.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+function CopyButton({ text, label, compact = false }: { text: string; label: string; compact?: boolean }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const timer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timer.current) window.clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  async function copy() {
+    const ok = await copyText(text);
+    setState(ok ? 'copied' : 'failed');
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setState('idle'), 1800);
+  }
+
+  const visible = state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy';
+  const ariaLabel =
+    state === 'copied' ? `${label} copied to clipboard` : state === 'failed' ? `Could not copy ${label}` : `Copy ${label} to clipboard`;
+  const announcement = state === 'copied' ? 'Copied to clipboard' : state === 'failed' ? 'Copy failed' : '';
+
+  return (
+    <>
+      <button
+        type="button"
+        className={compact ? s.copyIcon : s.copyBtn}
+        onClick={() => void copy()}
+        aria-label={ariaLabel}
+        data-copied={state === 'copied' ? 'true' : 'false'}
+        data-state={state}
+      >
+        {state === 'copied' ? <CheckIcon /> : <CopyIcon />}
+        {!compact ? <span>{visible}</span> : null}
+      </button>
+      <span className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </span>
+    </>
+  );
+}
+
+function CommandBar({ title, code, prompt = true }: { title: string; code: string; prompt?: boolean }) {
+  return (
+    <div className={s.command}>
+      {prompt ? (
+        <span className={s.prompt} aria-hidden="true">
+          $
+        </span>
+      ) : null}
+      <div className={s.cmdScroll} tabIndex={0} role="region" aria-label={`Code: ${title}`}>
+        <pre className={s.cmdPre}>
+          <code>{code}</code>
+        </pre>
+      </div>
+      <CopyButton text={code} label={title} />
+    </div>
   );
 }
 
 const TABS = [
+  { key: 'cx', label: 'Codex' },
   { key: 'cc', label: 'Claude Code' },
   { key: 'cl', label: 'Claude' },
-  { key: 'cx', label: 'Codex' },
   { key: 'oc', label: 'OpenCode' },
   { key: 'any', label: 'Other' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
+
+const TAB_GLYPHS: Record<TabKey, string> = {
+  cx: 'Cx',
+  cc: 'CC',
+  cl: 'Cl',
+  oc: 'OC',
+  any: '{}',
+};
 
 const FAQs: Array<{ q: string; open?: boolean; a: ReactNode }> = [
   {
@@ -93,10 +122,11 @@ const FAQs: Array<{ q: string; open?: boolean; a: ReactNode }> = [
       <>
         <p>
           The server has to decrypt and index your messages to search them, so technically yes. Data is isolated per account and used
-          only to answer your tool calls. Stored message data is not encrypted at rest by the app, so treat the host as able to read
-          what it stores.
+          only to answer your tool calls; treat the host as able to read what it stores.
         </p>
-        <p>If you need nobody else to have that ability, self-host it.</p>
+        <p>
+          If you need nobody else to have that ability, <Link href="/docs#self-hosting">self-host it</Link>.
+        </p>
       </>
     ),
   },
@@ -141,10 +171,10 @@ const FAQs: Array<{ q: string; open?: boolean; a: ReactNode }> = [
     q: 'Can I reset my password or verify my email?',
     a: (
       <p>
-        Yes. Use Forgot password on the sign-in page to email a single-use reset link (valid for an hour) when the deployment has SMTP
-        configured; resetting signs out every session and connected client, so you&apos;ll re-authorize them. Email verification is
-        optional for the operator: if it&apos;s required, click the emailed link before signing in. Without a mail server configured,
-        those requests return a clean service-unavailable message.
+        Yes. Use Forgot password on the sign-in page to email a single-use reset link (valid for an hour) when the deployment has
+        email configured; resetting signs out every session and connected client, so you&apos;ll re-authorize them. Email
+        verification is optional for the operator: if it&apos;s required, click the emailed link before signing in. Without a mail
+        server configured, those requests return a clean service-unavailable message.
       </p>
     ),
   },
@@ -162,30 +192,13 @@ const FAQs: Array<{ q: string; open?: boolean; a: ReactNode }> = [
 
 export function Landing() {
   const config = useSiteConfig();
-  const { appName, mcpUrl, repoUrl, repoLabel } = config;
-  const discoveryBase = config.appUrl || mcpUrl.replace(/\/mcp$/, '');
+  const { appName, mcpUrl, repoUrl, appUrl } = config;
+  const discoveryBase = appUrl || mcpUrl.replace(/\/mcp$/, '');
   const claudeConnectorUrl = buildClaudeConnectorUrl(mcpUrl, { appUrl: config.appUrl });
+  const [tab, setTab] = useState<TabKey>('cx');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-  const [isRead, setIsRead] = useState(false);
-  const [tab, setTab] = useState<TabKey>('cc');
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setIsRead(true);
-      return;
-    }
-    const timer = window.setTimeout(() => setIsRead(true), 6400);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const tablistRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -205,6 +218,16 @@ export function Landing() {
       window.removeEventListener('resize', onResize);
     };
   }, [menuOpen]);
+
+  useEffect(() => {
+    const list = tablistRef.current;
+    const button = document.getElementById(`t-${tab}`);
+    if (!list || !button) return;
+    if (list.scrollWidth <= list.clientWidth) return;
+    const target = button.offsetLeft - (list.clientWidth - button.offsetWidth) / 2;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    list.scrollTo({ left: Math.max(0, target), behavior: reduceMotion ? 'auto' : 'smooth' });
+  }, [tab]);
 
   function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let nextIndex: number | null = null;
@@ -229,44 +252,29 @@ export function Landing() {
       </a>
       <div id="live-region" className="sr-only" aria-live="polite" />
 
-      <header className={`${chrome.nav} ${scrolled ? chrome.navScrolled : ''}`}>
-        <div className={`container ${chrome.navInner}`}>
-          <Link className={chrome.brand} href="/" aria-label={`${appName} home`}>
-            <BrandMark className={chrome.brandMark} />
-            <span>{appName}</span>
+      <header className={s.header}>
+        <div className={`container ${s.headerInner}`}>
+          <Link className={s.brand} href="/" aria-label={`${appName} home`}>
+            <BrandMark className={s.brandMark} />
+            <span className={s.brandName}>{appName}</span>
           </Link>
-          <nav aria-label="Primary" className={chrome.navNav}>
-            <ul className={chrome.navLinks}>
-              <li>
-                <Link href="/docs">Docs</Link>
-              </li>
-              <li>
-                <a href="#tools">Tools</a>
-              </li>
-              <li>
-                <a href="#security">Security</a>
-              </li>
-              <li>
-                <a href="#faq">FAQ</a>
-              </li>
-              <li>
-                <a href={repoUrl} target="_blank" rel="noreferrer noopener">
-                  GitHub
-                </a>
-              </li>
-            </ul>
+          <nav className={s.headerNav} aria-label="Primary">
+            <Link href="/docs">Docs</Link>
+            <a href={repoUrl} target="_blank" rel="noreferrer noopener">
+              GitHub
+            </a>
           </nav>
-          <div className={chrome.navActions}>
-            <ThemeToggle className={chrome.iconBtn} />
-            <Link className={`${chrome.btn} ${chrome.btnGhost} ${chrome.hideSm}`} href="/sign-in">
+          <div className={s.headerActions}>
+            <ThemeToggle className={s.themeBtn} />
+            <Link className={`${s.headerLink} ${s.hideMobile}`} href="/sign-in">
               Sign in
             </Link>
-            <Link className={`${chrome.btn} ${chrome.btnPrimary} ${chrome.btnSm} ${chrome.hideSm}`} href="/sign-up">
+            <Link className={s.headerCta} href="/sign-up">
               Get started
             </Link>
             <button
               ref={menuButtonRef}
-              className={`${chrome.iconBtn} ${chrome.navMenuBtn}`}
+              className={s.menuBtn}
               type="button"
               aria-label={menuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={menuOpen}
@@ -279,584 +287,81 @@ export function Landing() {
         </div>
       </header>
 
-      <div id="mobile-menu" className={`${chrome.mobileMenu} ${menuOpen ? chrome.mobileMenuOpen : ''}`}>
-        <ul>
-          <li>
-            <Link href="/docs" onClick={closeMenu}>
-              Docs
+      {menuOpen ? (
+        <div id="mobile-menu" className={s.mobileMenu}>
+          <ul>
+            <li>
+              <Link href="/docs" onClick={closeMenu}>
+                Docs
+              </Link>
+            </li>
+            <li>
+              <a href="#how" onClick={closeMenu}>
+                How it works
+              </a>
+            </li>
+            <li>
+              <a href="#clients" onClick={closeMenu}>
+                Clients &amp; tools
+              </a>
+            </li>
+            <li>
+              <a href="#security" onClick={closeMenu}>
+                Security
+              </a>
+            </li>
+            <li>
+              <a href="#faq" onClick={closeMenu}>
+                FAQ
+              </a>
+            </li>
+            <li>
+              <a href={repoUrl} target="_blank" rel="noreferrer noopener" onClick={closeMenu}>
+                GitHub
+              </a>
+            </li>
+          </ul>
+          <div className={s.mobileButtons}>
+            <Link className={`${s.btn} ${s.btnGhostLight}`} href="/sign-in" onClick={closeMenu}>
+              Sign in
             </Link>
-          </li>
-          <li>
-            <a href="#tools" onClick={closeMenu}>
-              Tools
-            </a>
-          </li>
-          <li>
-            <a href="#security" onClick={closeMenu}>
-              Security
-            </a>
-          </li>
-          <li>
-            <a href="#faq" onClick={closeMenu}>
-              FAQ
-            </a>
-          </li>
-          <li>
-            <a href={repoUrl} target="_blank" rel="noreferrer noopener" onClick={closeMenu}>
-              GitHub <span aria-hidden="true">↗</span>
-            </a>
-          </li>
-        </ul>
-        <div className={chrome.mobileButtons}>
-          <Link className={`${chrome.btn} ${chrome.btnSecondary}`} href="/sign-in" onClick={closeMenu}>
-            Sign in
-          </Link>
-          <Link className={`${chrome.btn} ${chrome.btnPrimary}`} href="/sign-up" onClick={closeMenu}>
-            Get started
-          </Link>
+            <Link className={`${s.btn} ${s.btnWhite}`} href="/sign-up" onClick={closeMenu}>
+              Get started
+            </Link>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <main id="main" tabIndex={-1}>
-        {/* Hero */}
         <section className={s.hero} aria-labelledby="hero-title">
-          <div className={`container ${s.heroGrid}`}>
-            <div className={s.heroCopy}>
-              <a className={s.announce} href="#open-source">
-                <span className={s.announceTag}>Open source</span>
-                <span>Self-host it with Docker Compose</span>
-              </a>
-              <p className={ui.eyebrow}>
-                <Ticks /> Hosted MCP server for WhatsApp
-              </p>
-              <h1 id="hero-title" className={s.heroTitle}>
-                Connect your WhatsApp to{' '}
-                <span className={s.hl}>
-                  any&nbsp;AI.
-                  <Ticks className={s.hlTicks} />
-                </span>
-              </h1>
-              <p className={s.lede}>
-                Sign in, scan one QR code, paste one URL. Claude, Codex, OpenCode, and any other MCP client can then search your
-                chats, pull up the context you need, and reply for you — but only if you turn sending on.
-              </p>
-              <div className={s.ctaRow}>
-                <Link className={`${chrome.btn} ${chrome.btnPrimary} ${chrome.btnLg}`} href="/sign-up">
-                  Get started
+          <div className={s.backdrop} aria-hidden="true">
+            <DitheredSky />
+          </div>
+          <div className={`container ${s.heroInner}`}>
+            <div className={s.heroTop}>
+              <div className={s.heroBrand}>
+                <BrandMark className={s.heroMark} />
+                <h1 id="hero-title">{appName}</h1>
+              </div>
+              <p className={s.tagline}>Connect your WhatsApp to Claude, Codex, and any MCP client.</p>
+              <div className={s.urlPill}>
+                <LinkIcon className={s.pillIcon} />
+                <code className={s.pillUrl} title={mcpUrl}>
+                  {mcpUrl}
+                </code>
+                <CopyButton text={mcpUrl} label="MCP URL" compact />
+              </div>
+            </div>
+
+            <div className={s.card} data-theme="light">
+              <div className={s.cardHead}>
+                <h2>Connect your client</h2>
+                <Link className={s.cardHeadLink} href="/docs#clients">
+                  All clients
                 </Link>
-                <Link className={`${chrome.btn} ${chrome.btnSecondary} ${chrome.btnLg}`} href="/docs#quickstart">
-                  Read the quickstart
-                </Link>
-                {claudeConnectorUrl ? (
-                  <a
-                    className={`${chrome.btn} ${chrome.btnSecondary} ${chrome.btnLg}`}
-                    href={claudeConnectorUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`Add ${CLAUDE_CONNECTOR_NAME} to Claude (opens in a new tab)`}
-                  >
-                    Add to Claude
-                  </a>
-                ) : null}
-              </div>
-              {claudeConnectorUrl ? (
-                <p className={s.ctaNote}>
-                  Add to Claude opens Claude with the connector name and URL prefilled. You still confirm and authorize access.
-                </p>
-              ) : null}
-              <ul className={s.trust} aria-label="Highlights">
-                <li>
-                  <Ticks /> OAuth sign-in, no tokens to paste
-                </li>
-                <li>
-                  <Ticks /> Read-only until you say so
-                </li>
-                <li>
-                  <Ticks /> Unlink in one click
-                </li>
-              </ul>
-            </div>
-
-            <div
-              className={s.heroVisual}
-              role="img"
-              aria-label="Example: an AI assistant searches WhatsApp messages, reads a conversation, asks for approval, and sends a short reply"
-            >
-              <div className={`${s.console} ${isRead ? s.isRead : ''}`} aria-hidden="true">
-                <div className={s.consoleHead}>
-                  <span className={s.lights}>
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                  <span className={s.consoleTitle}>claude — ~/weekend</span>
-                  <span className={s.headPill}>
-                    <i className={s.headDot} />
-                    whatsapp
-                  </span>
-                </div>
-                <div className={s.consoleBody}>
-                  <div className={`${s.ln} ${s.cUser}`} style={delay(150)}>
-                    <b>›</b>What did the climbing crew decide for Saturday?
-                  </div>
-                  <div className={`${s.ln} ${s.cCall} ${s.gap}`} style={delay(700)}>
-                    <span className={s.b}>⏺</span>
-                    <span className={s.fn}>whatsapp_search_messages</span>
-                    <span className={s.arg}>
-                      (query: <span className={s.str}>&quot;saturday&quot;</span>, chat:{' '}
-                      <span className={s.str}>&quot;Climbing crew&quot;</span>)
-                    </span>
-                  </div>
-                  <div className={`${s.ln} ${s.cRes}`} style={delay(1100)}>
-                    ⎿ 6 results · newest 2h ago
-                  </div>
-                  <div className={`${s.ln} ${s.cCall}`} style={delay(1500)}>
-                    <span className={s.b}>⏺</span>
-                    <span className={s.fn}>whatsapp_get_message</span>
-                    <span className={s.arg}>(context: 5 before, 5 after)</span>
-                  </div>
-                  <div className={`${s.ln} ${s.cRes}`} style={delay(1850)}>
-                    ⎿ 11 messages
-                  </div>
-                  <div className={`${s.ln} ${s.cAns} ${s.gap}`} style={delay(2400)}>
-                    Meet <strong>7:30 at the Bishop lot</strong>. Priya is driving and Sam brings the stove. Jonas still hasn&apos;t
-                    confirmed the 70&nbsp;m rope.
-                  </div>
-                  <div className={`${s.ln} ${s.cUser} ${s.gap}`} style={delay(3300)}>
-                    <b>›</b>Ask Jonas. Keep it short.
-                  </div>
-                  <div className={`${s.ln} ${s.cCall} ${s.gap}`} style={delay(3900)}>
-                    <span className={s.b}>⏺</span>
-                    <span className={s.fn}>whatsapp_send_text</span>
-                    <span className={s.arg}>
-                      (to: <span className={s.str}>&quot;Jonas&quot;</span>, text:{' '}
-                      <span className={s.str}>&quot;Still good to bring the 70m rope Saturday?&quot;</span>)
-                    </span>
-                  </div>
-                  <div className={s.ln} style={delay(4400)}>
-                    <span className={s.cApprove}>
-                      Allow this tool call? <kbd>Y</kbd> approved by you
-                    </span>
-                  </div>
-                  <div className={`${s.ln} ${s.cRes}`} style={delay(4900)}>
-                    ⎿{' '}
-                    <span className={s.sent}>
-                      Sent <Ticks className={s.sentTicks} /> <span className={s.readLabel}>Read</span>
-                    </span>
-                  </div>
-                  <div className={`${s.ln} ${s.cUser} ${s.gap}`} style={delay(5400)}>
-                    <b>›</b>
-                    <span className={s.caret} />
-                  </div>
-                </div>
               </div>
 
-              <div className={`${s.float} ${s.scopeCard}`} aria-hidden="true">
-                <span className={s.k}>
-                  <KeyIcon />
-                </span>
-                <span>
-                  <b>Claude Code authorized</b>
-                  <span>whatsapp:read · whatsapp:send</span>
-                </span>
-              </div>
-
-              <div className={`${s.float} ${s.deviceCard}`} aria-hidden="true">
-                <div className={s.row}>
-                  <span className={s.phone}>
-                    <PhoneIcon />
-                  </span>
-                  <div>
-                    <h3>Linked device</h3>
-                    <p>Pixel 9 · linked 3 days ago</p>
-                  </div>
-                  <span className={`${ui.pill} ${ui.pillOk}`} style={{ marginLeft: 'auto' }}>
-                    <span className={`${ui.dot} ${ui.dotLive}`} />
-                    Live
-                  </span>
-                </div>
-                <dl>
-                  <div>
-                    <dt>Chats</dt>
-                    <dd>212</dd>
-                  </div>
-                  <div>
-                    <dt>Messages</dt>
-                    <dd>18,430</dd>
-                  </div>
-                  <div>
-                    <dt>Tools</dt>
-                    <dd>11</dd>
-                  </div>
-                  <div>
-                    <dt>Mode</dt>
-                    <dd className={s.ro}>Read + send</dd>
-                  </div>
-                </dl>
-              </div>
-            </div>
-          </div>
-
-          <div className={`container ${s.clientsStrip}`}>
-            <p className={ui.label}>Works with MCP clients that support remote OAuth</p>
-            <ul className={s.clientRow}>
-              <li>
-                <span className={s.glyph}>CC</span>Claude Code
-              </li>
-              <li>
-                <span className={s.glyph}>Cl</span>Claude
-              </li>
-              <li>
-                <span className={s.glyph}>Cx</span>Codex
-              </li>
-              <li>
-                <span className={s.glyph}>OC</span>OpenCode
-              </li>
-              <li className={s.any}>
-                <span className={s.glyph}>{'{ }'}</span>Any MCP client
-              </li>
-            </ul>
-          </div>
-        </section>
-
-        <hr className={s.rule} />
-
-        {/* Problem / solution */}
-        <section className={s.section} aria-labelledby="gap-title">
-          <div className="container">
-            <div className={s.sectionHead}>
-              <p className={ui.eyebrow}>The gap</p>
-              <h2 id="gap-title">Your life runs on WhatsApp. Your AI has never seen it.</h2>
-              <p className={s.sub}>
-                Plans, addresses, promises, and files land in WhatsApp and stay there. Assistants that can read your code, mail, and
-                calendar still go blind at your most-used app.
-              </p>
-            </div>
-            <div className={s.gapGrid}>
-              <article className={s.gapCard}>
-                <p className={s.before}>Scrolling 600 unread group messages to find the one address.</p>
-                <p className={s.after}>
-                  <Ticks />
-                  <span>Ask for it. Full-text search across every chat, with the surrounding messages for context.</span>
-                </p>
-                <p className={s.eg}>What&apos;s the address Sam sent for Friday dinner?</p>
-              </article>
-              <article className={s.gapCard}>
-                <p className={s.before}>Copy-pasting screenshots of a thread into a chatbot.</p>
-                <p className={s.after}>
-                  <Ticks />
-                  <span>Your assistant reads the thread itself, including photos and documents you point it at.</span>
-                </p>
-                <p className={s.eg}>Summarize what the landlord agreed to about the lease.</p>
-              </article>
-              <article className={s.gapCard}>
-                <p className={s.before}>Remembering to reply three days later.</p>
-                <p className={s.after}>
-                  <Ticks />
-                  <span>Draft and send from the tool you are already in, with your client asking before each send.</span>
-                </p>
-                <p className={s.eg}>Tell Mom I land at 6:40 and send her the boarding pass.</p>
-              </article>
-            </div>
-          </div>
-        </section>
-
-        {/* How it works */}
-        <section className={`${s.section} ${s.padTop0}`} id="how" aria-labelledby="how-title">
-          <div className="container">
-            <div className={s.sectionHead}>
-              <p className={ui.eyebrow}>How it works</p>
-              <h2 id="how-title">Linked in about two minutes.</h2>
-              <p className={s.sub}>
-                We run the server, keep your session alive, and index your history. You do four things, once.
-              </p>
-            </div>
-            <ol className={s.steps}>
-              <li className={s.step}>
-                <div className={s.stepN}>
-                  <b>1</b>
-                  <span>~20 s</span>
-                </div>
-                <div className={s.stepVis} aria-hidden="true">
-                  <div className={s.miniStack}>
-                    <span className={s.miniBtn}>
-                      <MailGlyph />
-                      Email &amp; password
-                    </span>
-                    <span className={s.miniBtn}>
-                      <GitHubIcon />
-                      GitHub or Google (if enabled)
-                    </span>
-                  </div>
-                </div>
-                <div>
-                  <h3>Create an account</h3>
-                  <p>
-                    Sign up with email and password, or continue with GitHub or Google when the deployment enables them. If the operator
-                    requires email verification, click the link in your inbox before signing in. Better Auth handles sessions; we
-                    never see a password you reuse elsewhere.
-                  </p>
-                </div>
-              </li>
-              <li className={s.step}>
-                <div className={s.stepN}>
-                  <b>2</b>
-                  <span>~30 s</span>
-                </div>
-                <div className={s.stepVis} aria-hidden="true">
-                  <span className={s.qrWrap}>
-                    <FakeQr seed={11} />
-                  </span>
-                </div>
-                <div>
-                  <h3>Link WhatsApp</h3>
-                  <p>
-                    On your phone: Settings → Linked devices → Link a device, then scan. Your phone stays the primary device.
-                  </p>
-                </div>
-              </li>
-              <li className={s.step}>
-                <div className={s.stepN}>
-                  <b>3</b>
-                  <span>~40 s</span>
-                </div>
-                <div className={s.stepVis} aria-hidden="true">
-                  <div className={s.miniUrl}>
-                    <span>{mcpUrl}</span>
-                    <i>Copy</i>
-                  </div>
-                </div>
-                <div>
-                  <h3>Add it to your client</h3>
-                  <p>
-                    Paste one URL into Claude, Codex, OpenCode, or any other MCP client. Your browser opens, you approve the scopes,
-                    done.
-                  </p>
-                </div>
-              </li>
-              <li className={s.step}>
-                <div className={s.stepN}>
-                  <b>4</b>
-                  <span>forever</span>
-                </div>
-                <div className={s.stepVis} aria-hidden="true">
-                  <div className={s.miniChat}>
-                    <span className={`${s.bubble} ${s.me}`}>Who hasn&apos;t RSVP&apos;d?</span>
-                    <span className={s.bubble}>
-                      Ana and Theo. Nudge them?
-                      <span className={s.meta}>
-                        09:41 <Ticks />
-                      </span>
-                    </span>
-                  </div>
-                </div>
-                <div>
-                  <h3>Just ask</h3>
-                  <p>
-                    Your assistant picks the right tool. New messages are indexed as they arrive, so answers stay current.
-                  </p>
-                </div>
-              </li>
-            </ol>
-          </div>
-        </section>
-
-        <hr className={s.rule} />
-
-        {/* Tools */}
-        <section className={s.section} id="tools" aria-labelledby="tools-title">
-          <div className="container">
-            <div className={s.sectionHead}>
-              <p className={ui.eyebrow}>Tools</p>
-              <h2 id="tools-title">Eleven tools, each one something you would actually ask for.</h2>
-              <p className={s.sub}>
-                Read tools are always available. Send tools only exist for a client after you turn sending on and grant the{' '}
-                <code>whatsapp:send</code> scope. <Link href="/docs#tools">Full tools reference</Link>
-              </p>
-            </div>
-
-            <div className={s.toolGroups}>
-              <div>
-                <div className={s.toolGroupHead}>
-                  <h3>Find &amp; read</h3>
-                  <p>Search everything, open anything, with context.</p>
-                </div>
-                <div className={s.toolGrid}>
-                  {[
-                    {
-                      fn: 'whatsapp_list_chats',
-                      title: "See what's active",
-                      body: 'Chats ordered by recent activity (pinned first), filterable by name, kind, unread, or archived.',
-                      quote: 'Which groups have unread messages since this morning?',
-                    },
-                    {
-                      fn: 'whatsapp_search_contacts',
-                      title: 'Find the right person',
-                      body: 'Resolve someone by saved name, profile name, or any part of their number.',
-                      quote: 'Text the Priya from work, not my cousin.',
-                    },
-                    {
-                      fn: 'whatsapp_search_messages',
-                      title: 'Search every chat at once',
-                      body: 'Full-text search with phrases and prefixes, filtered by chat, sender, date, or media.',
-                      quote: 'Find the wifi password someone sent in March.',
-                    },
-                    {
-                      fn: 'whatsapp_list_messages',
-                      title: 'Catch up on a thread',
-                      body: 'Page through one chat newest-first, between any two dates.',
-                      quote: 'Summarize the family group from this week.',
-                    },
-                    {
-                      fn: 'whatsapp_get_message',
-                      title: 'Get the full story',
-                      body: 'One message with what came before and after, plus the message it quoted.',
-                      quote: 'What was Dan replying to when he said "fine"?',
-                    },
-                    {
-                      fn: 'whatsapp_download_media',
-                      title: 'Open photos & files',
-                      body: 'Fetch an attachment inline so your assistant can look at the image or read the document.',
-                      quote: 'Pull the totals out of the receipt photo Alex sent.',
-                    },
-                  ].map((tool) => (
-                    <article key={tool.fn} className={s.tool}>
-                      <div className={s.toolTop}>
-                        <code className={s.toolFn}>{tool.fn}</code>
-                        <span className={`${ui.tag} ${ui.tagRead}`}>read</span>
-                      </div>
-                      <h4>{tool.title}</h4>
-                      <p>{tool.body}</p>
-                      <q>{tool.quote}</q>
-                    </article>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className={s.toolGroupHead}>
-                  <h3>Send</h3>
-                  <p>Off until you enable it. Your client still asks before each call.</p>
-                </div>
-                <div className={s.toolGrid}>
-                  <article className={s.tool}>
-                    <div className={s.toolTop}>
-                      <code className={s.toolFn}>whatsapp_send_text</code>
-                      <span className={`${ui.tag} ${ui.tagSend}`}>send</span>
-                    </div>
-                    <h4>Reply without switching apps</h4>
-                    <p>Send a message, or quote a specific one as a reply.</p>
-                    <q>Reply to Sam&apos;s last message: &quot;Booked, see you at 8.&quot;</q>
-                  </article>
-                  <article className={s.tool}>
-                    <div className={s.toolTop}>
-                      <code className={s.toolFn}>whatsapp_send_media</code>
-                      <span className={`${ui.tag} ${ui.tagSend}`}>send</span>
-                    </div>
-                    <h4>Share files &amp; photos</h4>
-                    <p>Images, video, voice notes, documents, or stickers, with an optional caption.</p>
-                    <q>Send the itinerary PDF to the trip group.</q>
-                  </article>
-                  <article className={`${s.tool} ${s.note}`}>
-                    <div className={s.toolTop}>
-                      <code className={s.toolFn}>dashboard → permissions</code>
-                      <span className={ui.tag}>off by default</span>
-                    </div>
-                    <h4>Sending is opt-in</h4>
-                    <p>Until you flip this, send tools are not even listed to your clients.</p>
-                    <div className={s.noteRow} aria-hidden="true">
-                      <span>Allow sending</span>
-                      <span className={s.switchVisual}>
-                        <span className={s.switchTrack} />
-                        <span className={s.switchThumb} />
-                      </span>
-                    </div>
-                  </article>
-                </div>
-              </div>
-
-              <div>
-                <div className={s.toolGroupHead}>
-                  <h3>Connection</h3>
-                  <p>
-                    Check and control the link itself. Pairing and unlink are available to any client you authorize with{' '}
-                    <code>whatsapp:read</code>; there is no separate admin scope.
-                  </p>
-                </div>
-                <div className={s.toolGrid}>
-                  <article className={s.tool}>
-                    <div className={s.toolTop}>
-                      <code className={s.toolFn}>whatsapp_get_status</code>
-                      <span className={`${ui.tag} ${ui.tagRead}`}>read</span>
-                    </div>
-                    <h4>Know it&apos;s working</h4>
-                    <p>Connected, linking, or signed out, and which account is linked.</p>
-                    <q>Is my WhatsApp still connected?</q>
-                  </article>
-                  <article className={s.tool}>
-                    <div className={s.toolTop}>
-                      <code className={s.toolFn}>whatsapp_start_pairing</code>
-                      <span className={ui.tag}>whatsapp:read</span>
-                    </div>
-                    <h4>Re-link from your client</h4>
-                    <p>Get a fresh QR code or an 8-character phone code without opening the dashboard.</p>
-                    <q>Give me a code to re-link WhatsApp.</q>
-                  </article>
-                  <article className={s.tool}>
-                    <div className={s.toolTop}>
-                      <code className={s.toolFn}>whatsapp_logout</code>
-                      <span className={ui.tag}>whatsapp:read</span>
-                    </div>
-                    <h4>Pull the plug</h4>
-                    <p>Unlink the device and delete your stored session data. Requires explicit confirmation.</p>
-                    <q>Unlink WhatsApp from this server.</q>
-                  </article>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <hr className={s.rule} />
-
-        {/* Clients */}
-        <section className={s.section} id="clients" aria-labelledby="clients-title">
-          <div className={`container ${s.clientsGrid}`}>
-            <div>
-              <p className={ui.eyebrow}>Clients</p>
-              <h2 id="clients-title" className={s.h2}>
-                One URL. Every assistant you use.
-              </h2>
-              <p className={s.mutedP}>
-                It&apos;s a standard remote MCP server over Streamable HTTP with OAuth. If your client supports MCP authorization,
-                it works.
-              </p>
-              <ul className={s.clientPoints}>
-                <li>
-                  <Ticks />
-                  <span>
-                    <b>No secrets in config files.</b> Clients register themselves through Client ID Metadata Documents or dynamic
-                    registration and get their own scoped OAuth tokens.
-                  </span>
-                </li>
-                <li>
-                  <Ticks />
-                  <span>
-                    <b>Per-client control.</b> Untick <code>whatsapp:send</code> at consent to keep a client read-only, and revoke any
-                    client from the dashboard.
-                  </span>
-                </li>
-                <li>
-                  <Ticks />
-                  <span>
-                    <b>Same tools everywhere.</b> All eleven tools share one schema across clients; send tools appear only when you
-                    enable sending and grant <code>whatsapp:send</code>.
-                  </span>
-                </li>
-              </ul>
-            </div>
-            <div className={s.clientPanel}>
-              <div className={s.tabs} role="tablist" aria-label="MCP clients">
+              <div className={s.tabs} role="tablist" aria-label="MCP clients" ref={tablistRef}>
                 {TABS.map((item, index) => (
                   <button
                     key={item.key}
@@ -870,144 +375,254 @@ export function Landing() {
                     onClick={() => setTab(item.key)}
                     onKeyDown={(event) => onTabKeyDown(event, index)}
                   >
+                    <span className={s.tabGlyph} aria-hidden="true">
+                      {TAB_GLYPHS[item.key]}
+                    </span>
                     {item.label}
                   </button>
                 ))}
               </div>
 
-              <div
-                className={s.tabPanel}
-                role="tabpanel"
-                id="p-cc"
-                aria-labelledby="t-cc"
-                tabIndex={0}
-                hidden={tab !== 'cc'}
-              >
-                <CodeBlock
-                  title="terminal"
-                  code={`claude mcp add --transport http --scope user whatsapp ${mcpUrl}\n# then, inside Claude Code: /mcp → whatsapp → Authenticate`}
+              <div className={s.tabPanel} role="tabpanel" id="p-cx" aria-labelledby="t-cx" tabIndex={0} hidden={tab !== 'cx'}>
+                <p className={s.panelLead}>Run these commands in your terminal, then sign in when prompted.</p>
+                <CommandBar
+                  title="Codex command"
+                  code={`codex mcp add whatsapp --url ${mcpUrl}\ncodex mcp login whatsapp`}
                 />
-                <p className={s.stepsNote}>
-                  Your browser opens the consent screen. Approve, and the tools appear in the next prompt.
+                <p className={s.hint}>
+                  The CLI, IDE extension, and desktop app share <code>~/.codex/config.toml</code>. The login command depends on your
+                  Codex version; if it isn&apos;t available, start a session and follow the sign-in prompt.
                 </p>
               </div>
 
-              <div
-                className={s.tabPanel}
-                role="tabpanel"
-                id="p-cl"
-                aria-labelledby="t-cl"
-                tabIndex={0}
-                hidden={tab !== 'cl'}
-              >
+              <div className={s.tabPanel} role="tabpanel" id="p-cc" aria-labelledby="t-cc" tabIndex={0} hidden={tab !== 'cc'}>
+                <p className={s.panelLead}>Run this command in your terminal, then verify it inside Claude Code.</p>
+                <CommandBar
+                  title="Claude Code command"
+                  code={`claude mcp add --transport http --scope user whatsapp ${mcpUrl}`}
+                />
+                <p className={s.hint}>
+                  Inside Claude Code, run <code>/mcp</code>, choose <b>whatsapp</b>, and select <b>Authenticate</b>. Your browser opens
+                  the consent screen; approve, and the tools appear in the next prompt.
+                </p>
+              </div>
+
+              <div className={s.tabPanel} role="tabpanel" id="p-cl" aria-labelledby="t-cl" tabIndex={0} hidden={tab !== 'cl'}>
+                <p className={s.panelLead}>
+                  Add {CLAUDE_CONNECTOR_NAME} to Claude with the connector name and URL prefilled, or set it up by hand.
+                </p>
                 {claudeConnectorUrl ? (
-                  <div className={s.claudeCta}>
+                  <div className={s.claudeAction}>
                     <a
-                      className={`${chrome.btn} ${chrome.btnPrimary}`}
+                      className={`${s.btn} ${s.btnPrimary} ${s.btnAction}`}
                       href={claudeConnectorUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={`Add ${CLAUDE_CONNECTOR_NAME} to Claude (opens in a new tab)`}
                     >
                       Add to Claude
+                      <ExternalIcon className={s.actionIcon} />
                     </a>
-                    <p className={s.stepsNote}>
-                      Opens Claude with <b>{CLAUDE_CONNECTOR_NAME}</b> and the URL prefilled. Confirm <b>Add</b>/<b>Connect</b>, then
-                      sign in and authorize access.
-                    </p>
+                    <span className={s.actionNote}>Opens Claude. Confirm Add/Connect, then sign in and authorize access.</span>
                   </div>
                 ) : null}
-                <ol className={`${s.uiSteps} ${s.codePanel}`}>
-                  <li>
-                    <span>1</span>
-                    <span>
-                      Settings → <b>Connectors</b> → <b>Add custom connector</b>
-                    </span>
-                  </li>
-                  <li>
-                    <span>2</span>
-                    <span>
-                      Name <b>{CLAUDE_CONNECTOR_NAME}</b>, URL <b>{mcpUrl}</b>
-                    </span>
-                  </li>
-                  <li>
-                    <span>3</span>
-                    <span>
-                      <b>Connect</b>, sign in, approve scopes
-                    </span>
-                  </li>
-                  <li>
-                    <span>4</span>
-                    <span>
-                      Enable it per chat from the <b>+</b> menu
-                    </span>
-                  </li>
-                </ol>
-                <p className={s.stepsNote}>
-                  Cloud connectors run from Anthropic&apos;s servers, so the URL must be public HTTPS. Menu labels and plan limits
-                  vary by Claude release.
+                <p className={s.hint}>
+                  To add it by hand, open <b>Settings → Connectors → Add custom connector</b>, name it <b>{CLAUDE_CONNECTOR_NAME}</b>,
+                  and paste <code>{mcpUrl}</code>. Then connect, approve the scopes, and enable it per chat from the <b>+</b> menu.
+                </p>
+                <p className={s.hint}>
+                  Cloud connectors run from Anthropic&apos;s servers, so the URL must be public HTTPS. Menu labels and plan limits vary
+                  by Claude release.
                 </p>
               </div>
 
-              <div
-                className={s.tabPanel}
-                role="tabpanel"
-                id="p-cx"
-                aria-labelledby="t-cx"
-                tabIndex={0}
-                hidden={tab !== 'cx'}
-              >
-                <CodeBlock title="terminal" code={`codex mcp add whatsapp --url ${mcpUrl}\ncodex mcp login whatsapp`} />
-                <p className={s.stepsNote}>
-                  The CLI, IDE extension, and desktop app share <code>~/.codex/config.toml</code>. The login command depends on your
-                  Codex version; if it isn&apos;t available, start a session and follow the sign-in prompt.
-                </p>
-              </div>
-
-              <div
-                className={s.tabPanel}
-                role="tabpanel"
-                id="p-oc"
-                aria-labelledby="t-oc"
-                tabIndex={0}
-                hidden={tab !== 'oc'}
-              >
-                <CodeBlock
-                  title="opencode.json"
-                  code={`{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "servers": {
-      "whatsapp": {
-        "type": "remote",
-        "url": "${mcpUrl}"
-      }
-    }
-  }
-}`}
+              <div className={s.tabPanel} role="tabpanel" id="p-oc" aria-labelledby="t-oc" tabIndex={0} hidden={tab !== 'oc'}>
+                <p className={s.panelLead}>Add this server to your OpenCode config.</p>
+                <CommandBar
+                  title="opencode.json config"
+                  prompt={false}
+                  code={`{\n  "$schema": "https://opencode.ai/config.json",\n  "mcp": {\n    "servers": { "whatsapp": { "type": "remote", "url": "${mcpUrl}" } }\n  }\n}`}
                 />
-                <p className={s.stepsNote}>
+                <p className={s.hint}>
                   Run <code>opencode mcp auth whatsapp</code> if your version provides it, or let OpenCode trigger OAuth on first
                   connect. Older releases nest servers directly under <code>mcp</code>.
                 </p>
               </div>
 
-              <div
-                className={s.tabPanel}
-                role="tabpanel"
-                id="p-any"
-                aria-labelledby="t-any"
-                tabIndex={0}
-                hidden={tab !== 'any'}
-              >
-                <CodeBlock
-                  title="any MCP client"
+              <div className={s.tabPanel} role="tabpanel" id="p-any" aria-labelledby="t-any" tabIndex={0} hidden={tab !== 'any'}>
+                <p className={s.panelLead}>Any client that supports remote MCP servers with OAuth can use the endpoint directly.</p>
+                <CommandBar
+                  title="MCP endpoint and discovery URLs"
+                  prompt={false}
                   code={`# Streamable HTTP endpoint\n${mcpUrl}\n# OAuth discovery (RFC 9728)\n${discoveryBase}/.well-known/oauth-protected-resource`}
                 />
-                <p className={s.stepsNote}>
+                <p className={s.hint}>
                   Supports Client ID Metadata Documents and dynamic client registration as a fallback. Stdio-only clients can use any
                   HTTP-to-stdio bridge.
                 </p>
+              </div>
+            </div>
+
+            <p className={s.heroCta}>
+              New here? <Link href="/sign-up">Get started</Link> in about two minutes, or{' '}
+              <Link href="/docs#quickstart">read the quickstart</Link>.
+            </p>
+          </div>
+        </section>
+
+        <section className={s.section} id="how" aria-labelledby="how-title">
+          <div className={`container ${s.narrow}`}>
+            <div className={s.sectionHead}>
+              <h2 id="how-title">Linked in about two minutes.</h2>
+              <p>We run the server and keep your WhatsApp session connected. You do three things, once.</p>
+            </div>
+            <ol className={s.howList}>
+              <li className={s.howItem}>
+                <span className={s.howNum} aria-hidden="true">
+                  1
+                </span>
+                <h3>Create an account</h3>
+                <p>
+                  Sign up with email and password, or continue with GitHub or Google when the deployment enables them. If email
+                  verification is required, click the link in your inbox before signing in.
+                </p>
+              </li>
+              <li className={s.howItem}>
+                <span className={s.howNum} aria-hidden="true">
+                  2
+                </span>
+                <h3>Link WhatsApp</h3>
+                <p>
+                  On your phone, open Settings → Linked devices → Link a device and scan the code from the dashboard. Your phone stays
+                  the primary device.
+                </p>
+              </li>
+              <li className={s.howItem}>
+                <span className={s.howNum} aria-hidden="true">
+                  3
+                </span>
+                <h3>Connect your client and ask</h3>
+                <p>
+                  Paste the URL into Claude, Codex, OpenCode, or another MCP client and approve the consent screen. New messages are
+                  indexed as they arrive, so answers stay current.
+                </p>
+              </li>
+            </ol>
+            <p className={s.selfHostNote}>
+              Rather run it yourself? The server is public on GitHub and ships with Docker Compose.{' '}
+              <a href={repoUrl} target="_blank" rel="noreferrer noopener">
+                View the repository
+              </a>{' '}
+              or <Link href="/docs#self-hosting">read the self-hosting guide</Link>.
+            </p>
+          </div>
+        </section>
+
+        <hr className={s.rule} />
+
+        <section className={s.section} id="clients" aria-label="Clients and tools">
+          <div className={`container ${s.narrow}`}>
+            <div className={s.split}>
+              <div>
+                <h2 id="clients-title">One URL. Every assistant you use.</h2>
+                <p className={s.sectionLead}>
+                  It&apos;s a standard remote MCP server over Streamable HTTP with OAuth. If your client supports MCP authorization,
+                  it works.
+                </p>
+                <ul className={s.tickList}>
+                  <li>
+                    <Ticks />
+                    <span>Claude Code, Claude, Codex, and OpenCode are ready out of the box.</span>
+                  </li>
+                  <li>
+                    <Ticks />
+                    <span>
+                      <b>No secrets in config files.</b> Clients register themselves through Client ID Metadata Documents or dynamic
+                      registration and get their own scoped OAuth tokens.
+                    </span>
+                  </li>
+                  <li>
+                    <Ticks />
+                    <span>
+                      <b>Per-client control.</b> Untick <code>whatsapp:send</code> at consent to keep a client read-only, and revoke
+                      any client from the dashboard.
+                    </span>
+                  </li>
+                </ul>
+                <Link className={s.textLink} href="/docs#clients">
+                  Setup steps for each client
+                </Link>
+              </div>
+              <div id="tools">
+                <h2 id="tools-title">Eleven tools, ready when you are.</h2>
+                <p className={s.sectionLead}>
+                  Read tools are always available. Send tools appear only after you turn sending on and grant{' '}
+                  <code>whatsapp:send</code>.
+                </p>
+                <dl className={s.toolGroups}>
+                  <div className={s.toolGroup}>
+                    <dt>Find &amp; read</dt>
+                    <dd>
+                      <ul className={s.toolChips}>
+                        <li>
+                          <code>whatsapp_list_chats</code>
+                        </li>
+                        <li>
+                          <code>whatsapp_search_contacts</code>
+                        </li>
+                        <li>
+                          <code>whatsapp_search_messages</code>
+                        </li>
+                        <li>
+                          <code>whatsapp_list_messages</code>
+                        </li>
+                        <li>
+                          <code>whatsapp_get_message</code>
+                        </li>
+                        <li>
+                          <code>whatsapp_download_media</code>
+                        </li>
+                      </ul>
+                      <p>Search every chat, open a thread with context, and pull attachments inline.</p>
+                    </dd>
+                  </div>
+                  <div className={s.toolGroup}>
+                    <dt>Connection</dt>
+                    <dd>
+                      <ul className={s.toolChips}>
+                        <li>
+                          <code>whatsapp_get_status</code>
+                        </li>
+                        <li>
+                          <code>whatsapp_start_pairing</code>
+                        </li>
+                        <li>
+                          <code>whatsapp_logout</code>
+                        </li>
+                      </ul>
+                      <p>Check the link, re-pair with a QR code or phone code, or unlink from your client.</p>
+                    </dd>
+                  </div>
+                  <div className={s.toolGroup}>
+                    <dt>
+                      Send <span className={s.optIn}>off by default</span>
+                    </dt>
+                    <dd>
+                      <ul className={s.toolChips}>
+                        <li>
+                          <code>whatsapp_send_text</code>
+                        </li>
+                        <li>
+                          <code>whatsapp_send_media</code>
+                        </li>
+                      </ul>
+                      <p>Send a message, reply to a specific message, or share photos and files. Clients still confirm each send.</p>
+                    </dd>
+                  </div>
+                </dl>
+                <Link className={s.textLink} href="/docs#tools">
+                  Full tools reference
+                </Link>
               </div>
             </div>
           </div>
@@ -1015,118 +630,54 @@ export function Landing() {
 
         <hr className={s.rule} />
 
-        {/* Security */}
-        <section className={s.section} id="security" aria-labelledby="sec-title">
-          <div className="container">
-            <div className={s.secGrid}>
-              <div>
-                <p className={ui.eyebrow}>Security</p>
-                <h2 id="sec-title" className={s.h2}>
-                  You decide what each AI can do. Then you can take it back.
-                </h2>
-                <p className={s.mutedP}>
-                  Sign-in and client authorization run on{' '}
-                  <a className={s.linkText} href="https://www.better-auth.com" target="_blank" rel="noreferrer noopener">
-                    Better Auth
-                  </a>{' '}
-                  with OAuth 2.1 and PKCE. Every client sees a consent screen listing exactly what it gets, and every grant shows up
-                  in your dashboard.
-                </p>
-                <div className={`${ui.callout} ${s.e2e}`}>
-                  <InfoIcon />
-                  <p>
-                    <strong>The honest part about encryption.</strong> WhatsApp encrypts messages end to end up to each linked
-                    device. On the hosted service, the linked device is our server, so it can read what it indexes for you. Data is
-                    isolated per account and used only for your tool calls. If that is not acceptable,{' '}
-                    <a href="#open-source">self-host it</a>.
-                  </p>
-                </div>
-              </div>
-              <div>
-                <div className={s.consent} role="group" aria-label="Example consent screen">
-                  <div className={s.consentHead} aria-hidden="true">
-                    <span className={s.appChip}>C</span>
-                    <span className={s.linkDots}>
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                    <BrandMark className={s.consentBrand} />
-                  </div>
-                  <h3>
-                    <b>Claude Code</b> wants access to your WhatsApp
-                  </h3>
-                  <p className={s.who}>Signed in as you · redirect to localhost</p>
-                  <ul className={s.scopes}>
-                    <li>
-                      <span>
-                        Read chats, contacts &amp; messages
-                        <small>whatsapp:read</small>
-                      </span>
-                      <span className={`${ui.pill} ${ui.pillOk}`}>
-                        <span className={ui.dot} />
-                        Granted
-                      </span>
-                    </li>
-                    <li>
-                      <span>
-                        Send messages &amp; media
-                        <small>whatsapp:send · sending is on</small>
-                      </span>
-                      <span className={s.mockSwitch} aria-hidden="true">
-                        <span className={s.switchTrack} />
-                        <span className={s.switchThumb} />
-                      </span>
-                    </li>
-                  </ul>
-                  <div className={s.acts} aria-hidden="true">
-                    <span className={`${chrome.btn} ${chrome.btnSecondary}`}>Deny</span>
-                    <span className={`${chrome.btn} ${chrome.btnPrimary}`}>Allow</span>
-                  </div>
-                  <p className={s.fine}>You can revoke this any time from Dashboard → Clients.</p>
-                </div>
-              </div>
+        <section className={s.section} id="security" aria-labelledby="security-title">
+          <div className={`container ${s.narrow}`}>
+            <div className={s.sectionHead}>
+              <h2 id="security-title">You decide what each AI can do. Then you can take it back.</h2>
+              <p>
+                Sign-in and client authorization run on{' '}
+                <a href="https://www.better-auth.com" target="_blank" rel="noreferrer noopener">
+                  Better Auth
+                </a>{' '}
+                with OAuth 2.1 and PKCE. Every client sees a consent screen listing exactly what it gets, and every grant shows up in
+                your dashboard.
+              </p>
             </div>
-
-            <div className={s.bento}>
-              <article className={s.card}>
-                <div className={s.ico}>
-                  <LockIcon />
-                </div>
-                <h3>Standard OAuth, not shared secrets</h3>
-                <p>
-                  Clients register themselves through Client ID Metadata Documents or dynamic registration and receive short-lived
-                  access tokens with refresh tokens. Revoke any client from the dashboard.
-                </p>
-              </article>
-              <article className={s.card}>
-                <div className={s.ico}>
-                  <GridIcon />
-                </div>
-                <h3>One account, one sandbox</h3>
-                <p>
-                  Each account gets its own WhatsApp session, credential directory, SQLite message index, and socket. Every query is
-                  scoped to the token&apos;s user; nothing is pooled.
-                </p>
-              </article>
-              <article className={s.card}>
-                <div className={s.ico}>
-                  <EyeIcon />
-                </div>
+            <div className={s.callout}>
+              <InfoIcon className={s.calloutIcon} />
+              <p>
+                <strong>The honest part.</strong> WhatsApp encrypts messages end to end to each linked device. On the hosted service,
+                the linked device is our server, so it can read what it indexes for you. Data is isolated per account and used only for
+                your tool calls. If that is not acceptable, <Link href="/docs#self-hosting">self-host it</Link>.
+              </p>
+            </div>
+            <div className={s.securityList}>
+              <article className={s.securityItem}>
                 <h3>Read-only by default</h3>
                 <p>
                   Sending is off for new accounts. Turn it on in the dashboard, then grant <code>whatsapp:send</code> per client.
                   Clients still confirm each send with you.
                 </p>
               </article>
-              <article className={s.card}>
-                <div className={s.ico}>
-                  <TrashIcon />
-                </div>
+              <article className={s.securityItem}>
+                <h3>Standard OAuth, not shared secrets</h3>
+                <p>
+                  Clients register themselves and receive short-lived access tokens with refresh tokens. Revoke any client from the
+                  dashboard.
+                </p>
+              </article>
+              <article className={s.securityItem}>
+                <h3>One account, one sandbox</h3>
+                <p>
+                  Each account gets its own WhatsApp session, credential directory, SQLite message index, and socket. Every query is
+                  scoped to the token&apos;s user; nothing is pooled.
+                </p>
+              </article>
+              <article className={s.securityItem}>
                 <h3>Unlink wipes your session</h3>
                 <p>
-                  Unlink removes your WhatsApp session, message index, credentials, and stored media from the server, and turns
-                  sending back off. Delete account in the dashboard danger zone also erases your account and connected clients.
+                  Unlink removes your WhatsApp session, message index, credentials, and stored media from the server, and turns sending
+                  back off. Delete account in the dashboard danger zone also erases your account and connected clients.
                 </p>
               </article>
             </div>
@@ -1135,107 +686,13 @@ export function Landing() {
 
         <hr className={s.rule} />
 
-        {/* Open source */}
-        <section className={s.section} id="open-source" aria-labelledby="oss-title">
-          <div className={`container ${s.oss}`}>
-            <div>
-              <p className={ui.eyebrow}>Open source</p>
-              <h2 id="oss-title" className={s.h2}>
-                Rather run it yourself? Go ahead.
-              </h2>
-              <p className={s.mutedP}>
-                The server is public on GitHub. Run it on a Mac mini, a home server, or a VPS, and your messages never leave hardware
-                you control.
-              </p>
-              <ul className={s.ossList}>
-                <li>
-                  <Ticks />
-                  <span>Single container with Docker Compose, health check included</span>
-                </li>
-                <li>
-                  <Ticks />
-                  <span>Same 11 tools, plus a stdio bridge for local-only clients</span>
-                </li>
-                <li>
-                  <Ticks />
-                  <span>SQLite full-text search, media kept on your volume</span>
-                </li>
-              </ul>
-              <div className={`${s.ctaRow} ${s.ctaRowTight}`}>
-                <a className={`${chrome.btn} ${chrome.btnSecondary}`} href={repoUrl} target="_blank" rel="noreferrer noopener">
-                  <GitHubIcon />
-                  <span>{repoLabel}</span>
-                </a>
-                <Link className={`${chrome.btn} ${chrome.btnGhost}`} href="/docs#self-hosting">
-                  Read the self-hosting guide
-                </Link>
-              </div>
-            </div>
-            <CodeBlock
-              title="terminal"
-              code={`git clone ${repoUrl}\ncd whatsapp-mcp && cp .env.example .env\n# set WHATSAPP_MCP_TOKEN in .env: openssl rand -hex 32\ndocker compose up -d --build\npnpm install --frozen-lockfile && pnpm pair\n# scan the QR, then point your client at\n# http://127.0.0.1:8787/mcp`}
-            />
-          </div>
-        </section>
-
-        {/* Honest warning */}
-        <section className={s.honestSection} aria-labelledby="honest-title">
-          <div className="container">
-            <div className={s.honest}>
-              <div>
-                <p className={`${ui.eyebrow} ${s.honestEyebrow}`}>
-                  <WarningIcon /> Read before you link
-                </p>
-                <h2 id="honest-title">This is unofficial. Use it like a person, not a bot.</h2>
-                <p>
-                  <span>{appName}</span> connects as a linked device using{' '}
-                  <a href="https://github.com/WhiskeySockets/Baileys" target="_blank" rel="noreferrer noopener">
-                    Baileys
-                  </a>
-                  , an open-source implementation of the WhatsApp Web protocol. It is not the WhatsApp Business API and is not
-                  affiliated with or endorsed by WhatsApp or Meta.
-                </p>
-                <p>
-                  WhatsApp can restrict or ban numbers that automate their account, especially for bulk or unsolicited messages.
-                  Personal, conversational use is the lowest risk, but it is never zero. We can&apos;t promise delivery, uptime on
-                  WhatsApp&apos;s side, or that your number won&apos;t be flagged.
-                </p>
-              </div>
-              <div className={s.useCols}>
-                <div className={`${s.useCol} ${s.ok}`}>
-                  <h3>Fine</h3>
-                  <ul>
-                    <li>Searching and summarizing your own chats</li>
-                    <li>Replying to people who messaged you</li>
-                    <li>Sending a file to a friend or your own group</li>
-                    <li>Reminders and drafts you approve</li>
-                  </ul>
-                </div>
-                <div className={`${s.useCol} ${s.no}`}>
-                  <h3>Not allowed</h3>
-                  <ul>
-                    <li>Bulk, marketing, or cold messages</li>
-                    <li>Messaging people who didn&apos;t opt in</li>
-                    <li>Scraping groups or other people&apos;s data</li>
-                    <li>Running a business line or bot on it</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* FAQ */}
         <section className={s.section} id="faq" aria-labelledby="faq-title">
-          <div className={`container ${s.faqGrid}`}>
+          <div className={`container ${s.narrow} ${s.faqGrid}`}>
             <div>
-              <p className={ui.eyebrow}>FAQ</p>
-              <h2 id="faq-title" className={s.h2}>
-                Questions people ask first.
-              </h2>
-              <p className={s.mutedP}>
-                More in the <Link className={s.linkText} href="/docs#faq">docs FAQ</Link>, or open an issue on{' '}
-                <a className={s.linkText} href={`${repoUrl}/issues`} target="_blank" rel="noreferrer noopener">
+              <h2 id="faq-title">Questions people ask first.</h2>
+              <p className={s.sectionLead}>
+                More in the <Link href="/docs#faq">docs FAQ</Link>, or open an issue on{' '}
+                <a href={`${repoUrl}/issues`} target="_blank" rel="noreferrer noopener">
                   GitHub
                 </a>
                 .
@@ -1255,22 +712,16 @@ export function Landing() {
           </div>
         </section>
 
-        {/* Final CTA */}
-        <section aria-labelledby="final-title">
-          <div className="container">
+        <section className={s.finalSection} aria-labelledby="final-title">
+          <div className={`container ${s.narrow}`}>
             <div className={s.final}>
-              <div className={s.tickRail} aria-hidden="true">
-                <Ticks tone="sent" />
-                <Ticks />
-                <Ticks tone="read" />
-              </div>
               <h2 id="final-title">Give your AI the context it&apos;s missing.</h2>
               <p>Two minutes to link. Read-only until you decide otherwise. Unlink whenever you want.</p>
-              <div className={s.ctaRow}>
-                <Link className={`${chrome.btn} ${chrome.btnPrimary} ${chrome.btnLg}`} href="/sign-up">
+              <div className={s.finalActions}>
+                <Link className={`${s.btn} ${s.btnPrimary}`} href="/sign-up">
                   Get started
                 </Link>
-                <Link className={`${chrome.btn} ${chrome.btnSecondary} ${chrome.btnLg}`} href="/docs">
+                <Link className={`${s.btn} ${s.btnSecondary}`} href="/docs">
                   Read the docs
                 </Link>
               </div>
@@ -1283,8 +734,8 @@ export function Landing() {
         <div className="container">
           <div className={s.footGrid}>
             <div>
-              <Link className={chrome.brand} href="/">
-                <BrandMark className={chrome.brandMark} />
+              <Link className={s.brand} href="/">
+                <BrandMark className={s.brandMark} />
                 <span>{appName}</span>
               </Link>
               <p>A hosted MCP server that connects your WhatsApp to the AI tools you already use.</p>
@@ -1293,7 +744,7 @@ export function Landing() {
               <h3 id="f-product">Product</h3>
               <ul>
                 <li>
-                  <a href="#tools">Tools</a>
+                  <a href="#clients">Clients</a>
                 </li>
                 <li>
                   <a href="#security">Security</a>
@@ -1320,7 +771,7 @@ export function Landing() {
                 </li>
                 <li>
                   <a href={repoUrl} target="_blank" rel="noreferrer noopener">
-                    GitHub ↗
+                    GitHub
                   </a>
                 </li>
               </ul>
@@ -1339,7 +790,7 @@ export function Landing() {
                 </li>
                 <li>
                   <a href={`${repoUrl}/issues`} target="_blank" rel="noreferrer noopener">
-                    Issues ↗
+                    Issues
                   </a>
                 </li>
               </ul>
@@ -1349,10 +800,7 @@ export function Landing() {
             <span>
               © {year} {appName}. Not affiliated with WhatsApp LLC or Meta Platforms. WhatsApp is a trademark of WhatsApp LLC.
             </span>
-            <span className={s.statusDot}>
-              <i aria-hidden="true" />
-              Open source · Self-hostable
-            </span>
+            <span className={s.statusNote}>Open source · Self-hostable</span>
           </div>
         </div>
       </footer>
