@@ -1,11 +1,97 @@
 # Client setup
 
-Copy-paste configuration for connecting MCP clients to a running whatsapp-mcp server. Start the server first ([hosting.md](hosting.md)).
+Copy-paste configuration for connecting MCP clients to WhatsApp MCP: first the hosted service at [whatsapp.reeyan.md](https://whatsapp.reeyan.md) (OAuth), then a self-hosted server (static bearer token).
+
+## Hosted service
+
+The hosted service uses [email/password accounts](https://whatsapp.reeyan.md/sign-up) and OAuth 2.1 for MCP clients. There are no API keys or `Authorization` headers to create: each client registers itself through Client ID Metadata Documents or Dynamic Client Registration, gets a scoped grant you can revoke in the dashboard, and signs in through the browser consent screen. Endpoint: `https://whatsapp.reeyan.md/mcp`. Sending is off by default; turn on **Allow sending** in Dashboard → Permissions and grant `whatsapp:send` to send.
+
+| Client | Hosted setup | Sign-in |
+| --- | --- | --- |
+| [Claude Code](#hosted-claude-code) | `claude mcp add --transport http --scope user whatsapp https://whatsapp.reeyan.md/mcp` | `/mcp` → whatsapp → Authenticate |
+| [Claude (web, desktop, mobile)](#hosted-claude) | [Add to Claude](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=WhatsApp%20MCP&connectorUrl=https%3A%2F%2Fwhatsapp.reeyan.md%2Fmcp), or Settings → Connectors → Add custom connector with URL `https://whatsapp.reeyan.md/mcp` | Connect / approve in browser |
+| [Codex](#hosted-codex) | `codex mcp add whatsapp --url https://whatsapp.reeyan.md/mcp` then `codex mcp login whatsapp` | Browser login |
+| [OpenCode](#hosted-opencode) | Remote server entry below, then `opencode mcp auth whatsapp` | OAuth on connect |
+| [Capy](#hosted-capy) | Settings → MCP & plugins → MCP server: Streamable HTTP, URL `https://whatsapp.reeyan.md/mcp`, key `whatsapp`, Authentication OAuth, Owner **Only you** | Connect / approve in browser |
+| [Other clients](#hosted-other-clients) | Endpoint and OAuth discovery metadata below; stdio-only clients need an HTTP-to-stdio bridge such as `mcp-remote` | OAuth 2.1 |
+
+### Hosted: Claude Code
+
+```bash
+claude mcp add --transport http --scope user whatsapp https://whatsapp.reeyan.md/mcp
+```
+
+Run `/mcp` inside Claude Code, select **whatsapp**, and choose **Authenticate** (some versions also provide `claude mcp login whatsapp`). Approve the scopes in the browser.
+
+### Hosted: Claude
+
+On claude.ai, Claude Desktop, and the Claude mobile apps, use **Add to Claude** above or **Settings → Connectors → Add custom connector**: name it `WhatsApp MCP`, URL `https://whatsapp.reeyan.md/mcp`, leave OAuth client fields empty (Claude registers itself), then connect and approve. Cloud connectors need a public HTTPS URL on port 443. Menu labels and plan limits vary by Claude release.
+
+### Hosted: Codex
+
+```bash
+codex mcp add whatsapp --url https://whatsapp.reeyan.md/mcp
+codex mcp login whatsapp
+```
+
+If your Codex version does not provide `codex mcp login`, start a session and follow the sign-in prompt. That writes:
+
+```toml
+[mcp_servers.whatsapp]
+url = "https://whatsapp.reeyan.md/mcp"
+```
+
+### Hosted: OpenCode
+
+Add the remote server to `opencode.json` (project) or `~/.config/opencode/opencode.json` (all projects):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "whatsapp": {
+        "type": "remote",
+        "url": "https://whatsapp.reeyan.md/mcp"
+      }
+    }
+  }
+}
+```
+
+Then run `opencode mcp auth whatsapp` (or let OpenCode trigger OAuth on first connect) and check with `/mcps` in the TUI. Older OpenCode releases nest servers directly under `mcp`.
+
+### Hosted: Capy
+
+In Capy, open **Settings → MCP & plugins** and add an **MCP server**:
+
+- Transport: **Streamable HTTP**
+- URL: `https://whatsapp.reeyan.md/mcp`
+- Key: `whatsapp` (tools appear as `whatsapp__whatsapp_send_text`)
+- Authentication: **OAuth** — choose Connect and approve in the browser
+- Owner: **Only you**; an organization-owned server would give every member access to your WhatsApp
+
+Choose **Test**; **Connected** means Capy listed the tools.
+
+### Hosted: other clients
+
+- Endpoint: `https://whatsapp.reeyan.md/mcp` (Streamable HTTP, stateless)
+- Protected resource metadata: `https://whatsapp.reeyan.md/.well-known/oauth-protected-resource` (also served under `/mcp`)
+- Authorization server metadata: `https://whatsapp.reeyan.md/.well-known/oauth-authorization-server`
+- Client registration: Client ID Metadata Documents, or Dynamic Client Registration as a fallback
+- Grant: authorization code with PKCE (S256), resource `https://whatsapp.reeyan.md/mcp`, refresh tokens issued
+- Scopes: `whatsapp:read` (required), `whatsapp:send` (optional; also requires Allow sending)
+
+An unauthenticated request returns `401` with a `WWW-Authenticate` header pointing at the resource metadata, which starts the flow automatically in compliant clients. Stdio-only clients need an HTTP-to-stdio bridge such as `mcp-remote`. Full hosted steps and troubleshooting: [whatsapp.reeyan.md/docs#clients](https://whatsapp.reeyan.md/docs#clients).
+
+## Self-hosted server
+
+The rest of this page covers connecting clients to a self-hosted server with a static bearer token. Start the server first ([hosting.md](hosting.md)).
 
 Every example assumes:
 
 - The server is at `http://127.0.0.1:8787/mcp`. For a remote client, swap in your tunnel URL, such as `https://<machine>.<tailnet>.ts.net/mcp`, and add that hostname to `WHATSAPP_MCP_ALLOWED_HOSTS` on the server.
-- The token is in a `WHATSAPP_MCP_TOKEN` environment variable in the shell or app that launches the client (see [Generate the token](hosting.md#generate-the-token)). Where a client can read environment variables, the config holds only a reference, never the token.
+- The token is in a `WHATSAPP_MCP_TOKEN` environment variable in the shell or app that launches the client (see [Generate the token and master key](hosting.md#generate-the-token-and-master-key)). Where a client can read environment variables, the config holds only a reference, never the token.
 - `/ABSOLUTE/PATH/TO/whatsapp-mcp` is your checkout, built with `pnpm build`, for the stdio bridge.
 
 Formats were checked against each vendor's documentation on 2026-12-18 (sources at the end). Claude Code, Codex, and the stdio bridge were also run against a local server with the fake transport (see [Verification](#verification)).
@@ -98,7 +184,7 @@ The catch is reachability. Anthropic's cloud makes the connection, so the server
 4. Sign-in method: **API key**. Paste the token, and under **Send as** choose **Authorization: Bearer** (Claude adds the `Bearer ` prefix).
 5. Enable it per conversation from the **+** menu > Connectors.
 
-To change the token later, remove the connector and add it again. On a Team or Enterprise plan everyone who uses the connector shares that one token, and with it your WhatsApp account; keep it a personal connector. This route is documented but not yet verified end to end against this server, because no public URL has been set up for it yet.
+To change the token later, remove the connector and add it again. On a Team or Enterprise plan everyone who uses the connector shares that one token, and with it your WhatsApp account; keep it a personal connector. This route is documented but not yet verified end to end against a self-hosted public URL.
 
 Without a public URL, use Claude Code or the Claude Desktop local config above.
 
@@ -213,7 +299,7 @@ node --env-file=/ABSOLUTE/PATH/TO/whatsapp-mcp/.env /ABSOLUTE/PATH/TO/whatsapp-m
 
 ## Verification
 
-Run on reeyan-mac on 2026-12-18 against `node dist/cli.js serve` on port 18787 with `WHATSAPP_MCP_TRANSPORT=fake` and a throwaway token, with each client pointed at an isolated config directory:
+Verified on 2026-12-18 against `node dist/cli.js serve` on port 18787 with `WHATSAPP_MCP_TRANSPORT=fake` and a throwaway token, with each client pointed at an isolated config directory:
 
 | Client | Version | Result |
 | --- | --- | --- |
@@ -223,7 +309,7 @@ Run on reeyan-mac on 2026-12-18 against `node dist/cli.js serve` on port 18787 w
 | Claude Desktop's command (`/opt/homebrew/bin/node --env-file=... dist/cli.js stdio`) run with an empty environment | Node 26.11 | `initialize` plus `tools/list`: 11 tools |
 | `pnpm --silent --dir ... stdio` | pnpm 9.15.9 | 11 tools; plain `pnpm stdio` breaks the stream |
 | OpenCode | 2.5.1 | Config accepted (`opencode debug config`); `opencode mcp list` showed no servers, so not verified |
-| claude.ai connector, Capy | n/a | Not verified: both need a public HTTPS URL |
+| claude.ai connector, Capy | n/a | Self-hosted public-URL route not verified end to end (both need a public HTTPS URL); see [Hosted service](#hosted-service) for the hosted OAuth route |
 
 ## Sources
 

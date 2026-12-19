@@ -1,11 +1,11 @@
 # Architecture
 
-Status: integrated (Wave 3). The spine (Wave 1), the Baileys adapter, the SQLite store, hosting and client docs (Wave 2), and all 11 tool handlers are wired together in `whatsapp-mcp serve`. Live pairing and media transfer with a real account remain manual checks.
+Status: implemented. The Baileys transport, encrypted SQLite store, HTTP MCP server, and all 11 tool handlers are wired together in `whatsapp-mcp serve`. Live pairing and media transfer with a real account remain manual checks. The multi-tenant hosted stack reuses these modules; see [hosted-architecture.md](hosted-architecture.md).
 
 ## Goals
 
-- One self-hosted process on Reeyan's Mac (bare Node or Docker) that holds a single WhatsApp linked-device session.
-- Usable from Claude, Codex, OpenCode, and Capy over MCP.
+- One self-hosted process (bare Node or Docker) that holds a single WhatsApp linked-device session.
+- Usable from Claude, Codex, OpenCode, Capy, and any other MCP client.
 - Real WhatsApp traffic never happens in automated tests: everything above the transport seam runs against a fake.
 
 ## Stack
@@ -17,7 +17,7 @@ Status: integrated (Wave 3). The spine (Wave 1), the Baileys adapter, the SQLite
 | Schemas | zod 4 | Used by the SDK for tool input/output schemas; one definition gives runtime validation, TS types, and JSON Schema. |
 | WhatsApp | Baileys 7.2.4 (`baileys` on npm, pinned exactly), behind `WhatsAppTransport` | Unofficial WhatsApp Web multi-device protocol; personal number; ban risk accepted. 7.2.2+ is required for GHSA-gr39-hf76-ppfv. |
 | QR rendering | `qrcode` 1.5.4 (pinned) | Renders the pairing QR as a PNG image block in `whatsapp_start_pairing` and in the terminal for `scripts/pair.mjs`, in memory only. |
-| Storage | SQLite through built-in `node:sqlite` (`DatabaseSync`) with FTS5 | No native modules to compile. Verified: FTS5 works on Node 24.24 (Docker image) and Node 26 (Mac). |
+| Storage | SQLite through built-in `node:sqlite` (`DatabaseSync`); encrypted envelope store with keyed HMAC search (`src/security/`). The legacy plaintext reference store uses FTS5 for migration/tests. | No native modules to compile and no SQLCipher dependency on Node 24/Docker. Verified on Node 24 and Node 26. |
 | Tests | vitest | Fast, ESM-native. |
 | Package manager | pnpm 9 (lockfile committed) | |
 | Build | `tsc` (TypeScript 7) to `dist/` | No bundler needed. |
@@ -37,7 +37,7 @@ flowchart LR
     H[node:http<br/>Host/Origin guard<br/>bearer auth] --> M["/mcp: createMcpHandler<br/>per-request McpServer"]
     H --> HZ["/healthz"]
     M --> T[Tool handlers]
-    T --> S[(MessageStore<br/>SQLite + FTS5)]
+    T --> S[(MessageStore<br/>encrypted SQLite + keyed search)]
     T --> W[WhatsAppTransport]
     W -- events --> S
   end
@@ -163,8 +163,8 @@ Media safety:
 4. stdio is a relay to the HTTP server, not a second server, because only one process may own the Baileys session.
 5. Tool names are `whatsapp_<verb>_<noun>` snake_case; ids are JIDs and per-chat message ids; timestamps are ISO-8601 strings.
 6. Send tools are hidden, not just refused, in read-only mode.
-7. Baileys is not installed in Wave 1; the seam and fake prove the shape first.
-8. Wave 3: `baileys` is the default transport; `fake` stays for tests and smoke runs.
+7. The `WhatsAppTransport` seam and fake transport came first so the contract and tools could be tested without real WhatsApp traffic.
+8. `baileys` is the default transport; `fake` stays for tests and smoke runs.
 9. The store, not the adapter, owns history; the adapter resolves quoted/retried messages outside its 1,000-message cache through `loadMessage` backed by `store.getMessage(ref).raw`.
 10. Contacts that share a LID or phone JID are merged in the store (phone JID wins), and the LID-era chat and messages move with them, so tools never show the same person twice.
 11. The pairing QR is rendered to PNG in memory and returned as an MCP `image` block next to the JSON; QR payloads and codes are never logged or written to disk.
