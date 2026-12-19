@@ -12,10 +12,31 @@ import {
   buildPasswordResetUrl,
   buildVerificationUrl,
   createEmailSender,
+  EmailDeliveryError,
+  EmailNotConfiguredError,
   passwordResetEmail,
   verificationEmail,
+  type EmailMessage,
   type EmailSender,
 } from './email.js';
+
+/** Surface mailer failures as a clean 503 instead of leaking provider details or tokens. */
+async function deliverEmail(sender: EmailSender, message: EmailMessage): Promise<void> {
+  try {
+    await sender.send(message);
+  } catch (error) {
+    if (error instanceof EmailNotConfiguredError || error instanceof EmailDeliveryError) {
+      throw new APIError('SERVICE_UNAVAILABLE', {
+        code: 'EMAIL_UNAVAILABLE',
+        message:
+          error instanceof EmailNotConfiguredError
+            ? 'Email delivery is not configured on this server'
+            : 'Email delivery is temporarily unavailable',
+      });
+    }
+    throw error;
+  }
+}
 
 export const LOGIN_PAGE = '/sign-in';
 export const SIGNUP_PAGE = '/sign-up';
@@ -63,7 +84,10 @@ export function buildAuthOptions(config: HostedConfig, deps: AuthDeps) {
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, token }) => {
         const link = buildPasswordResetUrl(config.appUrl, token);
-        await emailSender.send(passwordResetEmail(config.appName, user.email, link, config.email.resetTokenTtlSeconds));
+        await deliverEmail(
+          emailSender,
+          passwordResetEmail(config.appName, user.email, link, config.email.resetTokenTtlSeconds),
+        );
       },
       ...(deps.revokeOAuthGrants
         ? {
@@ -80,7 +104,10 @@ export function buildAuthOptions(config: HostedConfig, deps: AuthDeps) {
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, token }) => {
         const link = buildVerificationUrl(config.appUrl, token);
-        await emailSender.send(verificationEmail(config.appName, user.email, link, config.email.verificationTokenTtlSeconds));
+        await deliverEmail(
+          emailSender,
+          verificationEmail(config.appName, user.email, link, config.email.verificationTokenTtlSeconds),
+        );
       },
     },
     socialProviders,
