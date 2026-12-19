@@ -1,10 +1,18 @@
 import { chmodSync, mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import type { Config } from './config.js';
 import type { ConnectionState } from './contract/models.js';
+import type { MessageStore } from './contract/store.js';
 import { createHttpApp, HEALTH_PATH, MCP_PATH, type HttpApp } from './http/app.js';
 import type { MediaFetcher } from './media/fetch.js';
-import { attachStore, openMessageStore, type SqliteMessageStore } from './store/index.js';
+import {
+  EncryptedSqliteMessageStore,
+  SELF_HOSTED_USER_ID,
+  createEncryptedAuthState,
+  prepareUserData,
+} from './security/index.js';
+import { STORE_FILE_NAME, attachStore } from './store/index.js';
 import { createTransport } from './transport/index.js';
 import type { WhatsAppTransport } from './transport/types.js';
 
@@ -14,7 +22,7 @@ export interface RunningServer {
   /** Base URL, e.g. http://127.0.0.1:8787 */
   url: string;
   transport: WhatsAppTransport;
-  store: SqliteMessageStore;
+  store: MessageStore;
   /** Stop accepting requests, close the WhatsApp socket (keeping credentials), and close the store. Idempotent. */
   close(): Promise<void>;
 }
@@ -41,9 +49,24 @@ export async function startServer(config: Config, options: StartServerOptions = 
   } catch (error) {
     log(`could not restrict ${config.dataDir} to owner-only: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const store = openMessageStore(config.dataDir);
+  const retention = { maxAgeMs: config.retention.maxAgeMs, maxMessages: config.retention.maxMessages };
+  const prepared = prepareUserData({
+    dir: config.dataDir,
+    userId: SELF_HOSTED_USER_ID,
+    masterKey: config.dataEncryption.key,
+    masterKeyId: config.dataEncryption.keyId,
+    retention,
+    log,
+  });
+  const store = new EncryptedSqliteMessageStore(join(config.dataDir, STORE_FILE_NAME), {
+    protection: prepared.protection,
+    retention,
+  });
+  store.enforceRetention({ vacuum: true });
+  const authFactory = (folder: string) => createEncryptedAuthState(folder, prepared.protection);
   const transport = (options.createTransport ?? createTransport)(config, {
     loadMessage: (ref) => store.getMessage(ref)?.raw ?? null,
+    authFactory,
   });
   const detachStore = attachStore(store, transport, (error, event) =>
     log(`store: failed to apply ${event.type} event: ${error instanceof Error ? error.message : String(error)}`),
@@ -76,9 +99,20 @@ export async function startServer(config: Config, options: StartServerOptions = 
     log(`whatsapp: connect failed: ${error instanceof Error ? error.message : String(error)}`);
   });
 
+  const sweep = setInterval(() => {
+    try {
+      const cleaned = store.enforceRetention({ vacuum: true });
+      if (cleaned.deletedTotal > 0) log(`retention: removed ${cleaned.deletedTotal} stored message(s)`);
+    } catch (error) {
+      log(`retention sweep failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, config.retention.sweepIntervalMs);
+  sweep.unref();
+
   let closing: Promise<void> | null = null;
   const close = () =>
     (closing ??= (async () => {
+      clearInterval(sweep);
       await app.close().catch((error: unknown) => log(`http close failed: ${String(error)}`));
       await transport.disconnect().catch((error: unknown) => log(`whatsapp disconnect failed: ${String(error)}`));
       detachLog();

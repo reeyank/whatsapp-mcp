@@ -8,4 +8,13 @@ export { startServer, type RunningServer, type StartServerOptions } from './serv
 export * from './store/index.js';
 export { createMediaFetcher, isPublicAddress, MediaFetchError, type MediaFetcher } from './media/fetch.js';
 export { bridgeTransports } from './stdio/bridge.js';
-export { loadConfig, loadBridgeConfig, ConfigError, type Config } from './config.js';
+export {
+  loadConfig,
+  loadBridgeConfig,
+  ConfigError,
+  DEFAULT_MAX_STORED_MESSAGES,
+  DEFAULT_MESSAGE_RETENTION_DAYS,
+  DEFAULT_RETENTION_SWEEP_INTERVAL_SECONDS,
+  type Config,
+} from './config.js';
+export * from './security/index.js';

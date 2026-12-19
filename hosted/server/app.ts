@@ -9,6 +9,7 @@ import { createApi } from './api.js';
 import { createAuth, migrateAuth, type HostedAuth } from './auth.js';
 import { AUTH_BASE_PATH, HEALTH_PATH, HOSTED_VERSION, MCP_PATH, type HostedConfig } from './config.js';
 import { createAppDb, createPostgresDialect, migrateAppDb, revokeUserOAuthGrants, type AppDb } from './db.js';
+import { HostedDataProtection } from './data-protection.js';
 import { createEmailSender, type EmailSender } from './email.js';
 import { createUserLimiters, type UserLimiters } from './limits.js';
 import { createMcpEndpoint, mcpBodyLimit } from './mcp.js';
@@ -36,6 +37,7 @@ export interface HostedApp {
   db: AppDb;
   sessions: SessionManager;
   limiters: UserLimiters;
+  dataProtection: HostedDataProtection;
   /** Replace the fallback handler (the Next.js request handler is attached after it prepares). */
   setFallback(handler: NodeRequestHandler | undefined): void;
   listen(): Promise<AddressInfo>;
@@ -75,16 +77,35 @@ export async function createHostedApp(config: HostedConfig, deps: HostedAppDeps 
     emailSender,
     revokeOAuthGrants: (userId: string) => revokeUserOAuthGrants(db, userId),
   };
+  const dataProtection = new HostedDataProtection({
+    dataRoot: config.dataDir,
+    masterKey: config.dataEncryption.key,
+    masterKeyId: config.dataEncryption.keyId,
+    retention: { maxAgeMs: config.retention.maxAgeMs, maxMessages: config.retention.maxMessages },
+    log,
+  });
   try {
     await migrateAuth(config, authDeps);
     await migrateAppDb(db);
+    await dataProtection.prepareAllUsers();
   } catch (error) {
     await db.destroy().catch(() => {});
     throw error;
   }
   const auth = createAuth(config, authDeps);
   const factory = deps.transportFactory ?? (config.transport === 'fake' ? fakeTransportFactory() : baileysTransportFactory());
-  const sessions = new SessionManager({ dataRoot: config.dataDir, factory, maxSessions: config.limits.maxSessions, log });
+  const sessions = new SessionManager({
+    dataRoot: config.dataDir,
+    factory,
+    maxSessions: config.limits.maxSessions,
+    prepareUser: async (userId) => {
+      dataProtection.prepareUser(userId);
+    },
+    openStore: (userId, dir) => dataProtection.openStore(userId, dir),
+    createAuthFactory: (userId) => dataProtection.createAuthFactory(userId),
+    retentionSweepIntervalMs: config.retention.sweepIntervalMs,
+    log,
+  });
   const limiters = createUserLimiters(config.limits);
   const fetchMedia = deps.fetchMedia ?? createMediaFetcher({ maxBytes: config.limits.mediaMaxBytes });
 
@@ -125,6 +146,7 @@ export async function createHostedApp(config: HostedConfig, deps: HostedAppDeps 
         version: HOSTED_VERSION,
         database,
         transport: sessions.transportKind,
+        dataEncryption: 'ok',
         activeSessions: sessions.activeCount,
       },
     };
@@ -201,6 +223,7 @@ export async function createHostedApp(config: HostedConfig, deps: HostedAppDeps 
     db,
     sessions,
     limiters,
+    dataProtection,
     setFallback: (handler) => {
       fallback = handler;
     },

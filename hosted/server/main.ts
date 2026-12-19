@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import nextModule from 'next';
 import { createHostedApp } from './app.js';
+import { DataProtectionError } from 'whatsapp-mcp';
 import { HostedConfigError, loadHostedConfig } from './config.js';
 
 /** \`next\` is CommonJS; its default export is the server factory at runtime. */
@@ -65,6 +66,12 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  log(error instanceof HostedConfigError ? `config error: ${error.message}` : `fatal: ${error instanceof Error ? error.stack : String(error)}`);
+  log(
+    error instanceof HostedConfigError
+      ? `config error: ${error.message}`
+      : error instanceof DataProtectionError
+        ? `data protection error: ${error.message}`
+        : `fatal: ${error instanceof Error ? error.stack : String(error)}`,
+  );
   process.exit(1);
 });

@@ -7,14 +7,14 @@ flowchart LR
   A[Claude Code / Codex / OpenCode / Capy] -- "HTTP + Bearer" --> S
   D[stdio-only client] --> B[whatsapp-mcp stdio] -- "HTTP + Bearer" --> S
   S["whatsapp-mcp serve<br/>127.0.0.1:8787/mcp"] -- Baileys --> W[(WhatsApp)]
-  S --- V[(data/: auth, whatsapp.db, media)]
+  S --- V[(data/: key.json + encrypted auth/, whatsapp.db; media)]
 ```
 
 Design and tool contract: [docs/architecture.md](docs/architecture.md), [docs/contract.md](docs/contract.md). Running it: [docs/hosting.md](docs/hosting.md). Connecting clients: [docs/clients.md](docs/clients.md).
 
 ## Status
 
-Feature-complete for the first release. The server links a personal account through Baileys 7, keeps chats, contacts, and message history in SQLite with full-text search, and exposes 11 MCP tools:
+Feature-complete for the first release. The server links a personal account through Baileys 7, keeps chats, contacts, and message history in an encrypted SQLite-backed store with keyed search, enforces bounded retention, and exposes 11 MCP tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -38,7 +38,8 @@ Live pairing, history sync, and media transfer against a real account are verifi
 pnpm install --frozen-lockfile
 pnpm build
 cp .env.example .env && chmod 600 .env
-# set WHATSAPP_MCP_TOKEN in .env to the output of: openssl rand -hex 32
+# set WHATSAPP_MCP_TOKEN to: openssl rand -hex 32
+# set WHATSAPP_MCP_DATA_ENCRYPTION_KEY to: openssl rand -base64 32
 pnpm start
 curl http://127.0.0.1:8787/healthz
 ```
@@ -65,12 +66,12 @@ Scripts: `pnpm dev` (watch mode), `pnpm start` (built server), `pnpm pair` (link
 ## Docker Compose
 
 ```bash
-cp .env.example .env && chmod 600 .env   # set WHATSAPP_MCP_TOKEN
+cp .env.example .env && chmod 600 .env   # set WHATSAPP_MCP_TOKEN and WHATSAPP_MCP_DATA_ENCRYPTION_KEY
 docker compose up -d --build
 curl http://127.0.0.1:8787/healthz
 ```
 
-[compose.yaml](compose.yaml) publishes the port on `127.0.0.1` only, keeps the session and database in the `whatsapp-mcp_whatsapp-data` volume at `/data`, restarts unless stopped, and health-checks `/healthz`. The container binds `0.0.0.0` internally; the host side stays private. For access from other machines use Tailscale Serve (or Funnel / Cloudflare Tunnel for cloud clients) as described in [hosting.md](docs/hosting.md#remote-access).
+[compose.yaml](compose.yaml) publishes the port on `127.0.0.1` only, keeps the encrypted session and database in the `whatsapp-mcp_whatsapp-data` volume at `/data`, restarts unless stopped, and health-checks `/healthz`. The container binds `0.0.0.0` internally; the host side stays private. For access from other machines use Tailscale Serve (or Funnel / Cloudflare Tunnel for cloud clients) as described in [hosting.md](docs/hosting.md#remote-access).
 
 ## Hosted multi-tenant version
 
@@ -81,6 +82,7 @@ Quick production deploy (one host, one app replica, Postgres, Caddy TLS):
 ```bash
 cp hosted/.env.example hosted/.env && chmod 600 hosted/.env
 # set APP_URL=https://<domain>, DOMAIN=<domain>, BETTER_AUTH_SECRET, POSTGRES_PASSWORD,
+# HOSTED_DATA_ENCRYPTION_KEY (openssl rand -base64 32; required, wraps per-user data keys),
 # Nightmail (recommended): HOSTED_EMAIL_PROVIDER=nightmail, NIGHTMAIL_API_KEY (send-scoped key for the
 # verified reeyan.md domain from the Nightmail dashboard), HOSTED_EMAIL_FROM; or SMTP via HOSTED_SMTP_*;
 # required for reset/verification in production. Optional GITHUB_*/GOOGLE_* OAuth.
@@ -89,14 +91,27 @@ docker compose -f hosted/compose.yaml --profile tls up -d --build
 curl -fsS https://<domain>/healthz
 ```
 
-Migrations run at every boot. Back up both the `pgdata` and `userdata` volumes; `userdata` holds linked-device credentials and message stores. Run exactly one `app` replica because WhatsApp sessions and rate limits live in the process.
+Migrations run at every boot (including idempotent plaintext-to-encrypted userdata migration and retention cleanup). Back up both the `pgdata` and `userdata` volumes; `userdata` holds encrypted linked-device credentials and message stores. Keep `HOSTED_DATA_ENCRYPTION_KEY` backed up separately from the volume: losing it makes encrypted userdata and backups unrecoverable. Run exactly one `app` replica because WhatsApp sessions and rate limits live in the process.
+
+## Data protection, retention, and migration
+
+The standalone server and the hosted service share one envelope-encryption implementation (`src/security/`):
+
+- Each user (or the single standalone dataset, id `self-hosted`) gets a random 32-byte data-encryption key stored wrapped by AES-256-GCM under a master key supplied in the environment (`WHATSAPP_MCP_DATA_ENCRYPTION_KEY`, or `HOSTED_DATA_ENCRYPTION_KEY` for hosted). Ciphertext uses AES-256-GCM with fresh random nonces and AAD binding the user, file, and row/purpose; key material is never logged. Missing or invalid keys fail startup; there is no silent plaintext fallback.
+- Encrypted at rest: message text, captions, media metadata, raw WAMessage payloads, chat/contact identifiers and names, message ids/senders/status, and all Baileys linked-device credentials and Signal keys (opaque encrypted entries under `auth/`). Hosted never persists downloaded media; standalone `whatsapp_download_media` can still save requested media files under `media/` in plaintext (tool semantics), so protect/delete that directory separately.
+- Search stays functional through keyed HMAC token hashes and blind indexes (equality/token matching leaks token frequency and structure, not plaintext) with candidate decryption and in-memory phrase/prefix matching. SQLite still stores timestamps, row ids, token hashes, and metadata; no message/contact content remains on disk, including WAL/SHM/temp files.
+- Default bounded retention: 30 days and 10,000 stored messages per user (`WHATSAPP_MCP_MESSAGE_RETENTION_DAYS`, `WHATSAPP_MCP_MAX_STORED_MESSAGES`, or `HOSTED_*` equivalents). Cleanup runs at startup, on a periodic sweep, and after writes; expired/over-cap messages are deleted from the database and search tokens, with `secure_delete` and vacuum/checkpoint on startup/sweeps.
+- Existing plaintext data (`whatsapp.db` + `auth/*.json`) is migrated automatically and idempotently at startup: create/load the wrapped DEK, encrypt auth entries, build a verified encrypted store, atomically replace the legacy database, and remove plaintext originals/temp copies. A crash leaves enough state for the next start to resume; a missing/wrong key or tampered data fails closed with a clear error and does not serve. Back up data and the master key separately before upgrading.
+- Not protected: a compromised running host/process (it decrypts data in memory to answer tool calls), anyone holding the master key and volume/backups, and traffic after TLS termination. There is no end-to-end encryption claim beyond WhatsApp's own E2E to the linked device. Envelope fields include key ids/versions for a future master-key rotation, but this change ships no rewrap tool: changing the env key or key id without re-wrapping existing `key.json` files fails closed, so keep the original key until rewrap/verification tooling is added.
+
+See [docs/hosting.md](docs/hosting.md) for self-hosted configuration/ops and [docs/hosted-architecture.md](docs/hosted-architecture.md) for hosted deployment, migration, and backup runbooks.
 
 ## Security
 
 - **The token is full control of the WhatsApp account**: reading chats, sending as you, pairing, and logout. Generate it with `openssl rand -hex 32`, keep it in `.env` (mode 600) and environment variables, and rotate it if it leaks.
 - The server binds `127.0.0.1` by default. Reach it remotely only through a tunnel, and list the tunnel hostname in `WHATSAPP_MCP_ALLOWED_HOSTS`.
 - `WHATSAPP_MCP_READ_ONLY=true` removes the send tools from every client.
-- `data/` (session keys, message database, media) is secret. `.gitignore` and `.dockerignore` exclude it, `.env`, databases, and QR files; never commit them.
+- `.env` (including `WHATSAPP_MCP_DATA_ENCRYPTION_KEY`), the master key, and `data/` are secret. Back up the master key separately from the encrypted volume; losing it makes the data unrecoverable. `.gitignore` and `.dockerignore` exclude `data/`, `.env`, databases, and QR files; never commit them.
 - `whatsapp_send_media` fetches URL media only from public http(s) hosts (no loopback, private, link-local, or metadata addresses), with a size cap (`WHATSAPP_MCP_MEDIA_MAX_BYTES`, 16 MiB default) and a 30-second timeout.
 - Automated tests use the fake transport or a mocked Baileys socket and never contact WhatsApp.
 
@@ -107,3 +122,4 @@ Migrations run at every boot. Back up both the `pgdata` and `userdata` volumes; 
 - No OAuth. Clients that send a static bearer header work directly; claude.ai custom connectors work through their API key sign-in but need a public HTTPS URL on port 443.
 - One server process per data directory; the stdio bridge relays to it rather than opening its own session.
 - History is what WhatsApp syncs to a linked device plus what arrives while the server runs. Old media can expire on WhatsApp's side and then cannot be downloaded.
+- Message bodies and credentials are encrypted at rest on disk, but the running server decrypts them in memory to answer tool calls; there is no end-to-end encryption from clients to the server. Downloading media to `media/` on self-hosted writes the file in plaintext.

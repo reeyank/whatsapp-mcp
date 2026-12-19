@@ -94,9 +94,9 @@ Rules:
 
 ## Store
 
-`src/contract/store.ts` defines `MessageStore`: `apply(event)` is the only write path; reads are `listChats`, `searchContacts`, `listMessages`, `searchMessages`, `getMessage`, `getContext`. `SqliteMessageStore` (`src/store/sqlite.ts`) implements it on `node:sqlite` with FTS5. Cursors are opaque base64url JSON tagged per query, so a cursor from one tool is rejected (`invalid_cursor`) by another.
+`src/contract/store.ts` defines `MessageStore`: `apply(event)` is the only write path; reads are `listChats`, `searchContacts`, `listMessages`, `searchMessages`, `getMessage`, `getContext`. The server defaults to `EncryptedSqliteMessageStore` (`src/security/store.ts`), shared with the hosted service: it stores AES-256-GCM ciphertext envelopes under a per-user/per-dataset data-encryption key wrapped by the environment master key (`src/security/`), keeps keyed HMAC token/blind indexes for search, enforces bounded retention (30 days / 10,000 messages by default), and decrypts/matches candidates in memory. `SqliteMessageStore` (`src/store/sqlite.ts`) remains the plaintext reference store used by unit tests and as the legacy migration reader; it is not used by the running server. Cursors are opaque base64url JSON tagged per query, so a cursor from one tool is rejected (`invalid_cursor`) by another.
 
-Layout of `$WHATSAPP_MCP_DATA_DIR/whatsapp.db` (WAL mode, file 0600, directory 0700):
+Legacy plaintext layout of `$WHATSAPP_MCP_DATA_DIR/whatsapp.db` (migrated automatically to the encrypted store on startup; the encrypted store keeps the same filename with `enc_meta`, `chats`, `contacts`, `messages`, `message_tokens` tables and encrypted columns):
 
 - `chats(id PK, kind, name, unread_count, last_message_at, archived, pinned, muted_until, search_key)`
 - `contacts(id PK, phone_jid, lid, name, push_name, is_business, name_fold, push_fold, search_key, digits)`, indexed on `lid` and `phone_jid`
@@ -117,12 +117,13 @@ Merge rules (the adapter emits sparse, partial objects):
 
 ```
 $WHATSAPP_MCP_DATA_DIR/        (default ./data, /data in Docker)
-  auth/                        Baileys multi-file auth state (secret)
-  whatsapp.db                  SQLite store (personal data)
-  media/                       downloaded media larger than maxInlineBytes (<chat>_<message>.<ext>, 0600)
+  key.json                     wrapped per-dataset DEK envelope (no plaintext key)
+  auth/                        encrypted Baileys auth entries (creds.enc, opaque k-<hmac>.enc)
+  whatsapp.db                  encrypted SQLite store (+ encrypted -wal/-shm while running)
+  media/                       downloaded media larger than maxInlineBytes (<chat>_<message>.<ext>, 0600; plaintext, not encrypted)
 ```
 
-All of it is gitignored and dockerignored. Treat the directory as secret.
+Legacy plaintext `auth/*.json` and `whatsapp.db` are migrated automatically on startup and removed; the master key stays in `WHATSAPP_MCP_DATA_ENCRYPTION_KEY` (never inside the data directory). All of it is gitignored and dockerignored. Treat the directory and master key as secret; the running process can decrypt data in memory, and `media/` files are plaintext.
 
 ## Configuration
 
@@ -136,6 +137,10 @@ All of it is gitignored and dockerignored. Treat the directory as secret.
 | `WHATSAPP_MCP_DATA_DIR` | `./data` | serve |
 | `WHATSAPP_MCP_READ_ONLY` | `false` | serve |
 | `WHATSAPP_MCP_MEDIA_MAX_BYTES` | `16777216` (16 MiB) | serve (`whatsapp_send_media` limit) |
+| `WHATSAPP_MCP_DATA_ENCRYPTION_KEY` | required (32 bytes base64/hex) | serve (wraps per-dataset DEK for `whatsapp.db` and `auth/`; missing/invalid fails startup) |
+| `WHATSAPP_MCP_DATA_ENCRYPTION_KEY_ID` | `1` | serve (envelope key id for future rotation) |
+| `WHATSAPP_MCP_MESSAGE_RETENTION_DAYS` / `WHATSAPP_MCP_MAX_STORED_MESSAGES` | `30` / `10000` | serve (bounded retention cleanup on startup, periodic sweeps, and writes) |
+| `WHATSAPP_MCP_RETENTION_SWEEP_INTERVAL_SECONDS` | `3600` | serve (periodic retention sweep) |
 | `WHATSAPP_MCP_URL` | `http://127.0.0.1:8787/mcp` | stdio |
 
 `WHATSAPP_MCP_TRANSPORT` defaults to `baileys`. An unpaired server starts a QR session at boot (about 160 seconds of QR codes, then `disconnected`, no loop); `whatsapp_start_pairing` calls `connect()` (QR) or `requestPairingCode()` again to start a fresh one. `fake` is an already-paired in-memory transport for development and container smoke tests.

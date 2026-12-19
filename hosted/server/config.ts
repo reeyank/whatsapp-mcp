@@ -1,5 +1,13 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import {
+  DEFAULT_MAX_STORED_MESSAGES,
+  DEFAULT_MESSAGE_RETENTION_DAYS,
+  DEFAULT_RETENTION_SWEEP_INTERVAL_SECONDS,
+  DataProtectionError,
+  decodeMasterKey,
+  validateKeyId,
+} from 'whatsapp-mcp';
 
 /** OAuth scopes this server understands. `whatsapp:send` is also gated by the per-user sending switch. */
 export const SCOPE_READ = 'whatsapp:read';
@@ -69,6 +77,11 @@ const HostedEnv = z.object({
   HOSTED_SEND_RATE_PER_DAY: int(200, 1, 1_000_000),
   HOSTED_PAIRING_RATE_PER_HOUR: int(10, 1, 10_000),
   HOSTED_ACCESS_TOKEN_TTL_SECONDS: int(900, 60, 86_400),
+  HOSTED_DATA_ENCRYPTION_KEY: z.string().optional(),
+  HOSTED_DATA_ENCRYPTION_KEY_ID: z.string().optional(),
+  HOSTED_MESSAGE_RETENTION_DAYS: int(DEFAULT_MESSAGE_RETENTION_DAYS, 1, 3650),
+  HOSTED_MAX_STORED_MESSAGES: int(DEFAULT_MAX_STORED_MESSAGES, 1, 1_000_000),
+  HOSTED_RETENTION_SWEEP_INTERVAL_SECONDS: int(DEFAULT_RETENTION_SWEEP_INTERVAL_SECONDS, 1, 604_800),
   HOSTED_REQUIRE_EMAIL_VERIFICATION: bool(false),
   HOSTED_EMAIL_PROVIDER: z.preprocess(emptyToUndefined, z.enum(['nightmail', 'smtp', 'log']).optional()),
   HOSTED_EMAIL_FROM: optionalText(),
@@ -162,6 +175,10 @@ export interface HostedConfig {
   limits: HostedLimits;
   github: SocialProviderConfig | null;
   google: SocialProviderConfig | null;
+  /** Master key (keyId + 32-byte key) wrapping each user's random data encryption key. */
+  dataEncryption: { key: Buffer; keyId: string; keyVersion: number };
+  /** Bounded retention for per-user encrypted message stores. */
+  retention: { days: number; maxAgeMs: number; maxMessages: number; sweepIntervalMs: number };
 }
 
 export class HostedConfigError extends Error {
@@ -203,6 +220,15 @@ export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedCo
   }
   const e = parsed.data;
   const appUrl = normalizeAppUrl(e.APP_URL);
+  let masterKey: Buffer;
+  let keyId: string;
+  try {
+    masterKey = decodeMasterKey(e.HOSTED_DATA_ENCRYPTION_KEY, 'HOSTED_DATA_ENCRYPTION_KEY');
+    keyId = validateKeyId(e.HOSTED_DATA_ENCRYPTION_KEY_ID, 'HOSTED_DATA_ENCRYPTION_KEY_ID');
+  } catch (error) {
+    if (error instanceof DataProtectionError) throw new HostedConfigError(error.message);
+    throw error;
+  }
   const emailTransport = parseEmailTransport(e);
   if (e.NODE_ENV === 'production' && e.HOSTED_REQUIRE_EMAIL_VERIFICATION && emailTransport.provider === 'log') {
     throw new HostedConfigError(
@@ -248,6 +274,13 @@ export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedCo
     },
     github: social(e.GITHUB_CLIENT_ID, e.GITHUB_CLIENT_SECRET, 'GITHUB'),
     google: social(e.GOOGLE_CLIENT_ID, e.GOOGLE_CLIENT_SECRET, 'GOOGLE'),
+    dataEncryption: { key: masterKey, keyId, keyVersion: 1 },
+    retention: {
+      days: e.HOSTED_MESSAGE_RETENTION_DAYS,
+      maxAgeMs: e.HOSTED_MESSAGE_RETENTION_DAYS * 86_400_000,
+      maxMessages: e.HOSTED_MAX_STORED_MESSAGES,
+      sweepIntervalMs: e.HOSTED_RETENTION_SWEEP_INTERVAL_SECONDS * 1000,
+    },
   };
 }
 

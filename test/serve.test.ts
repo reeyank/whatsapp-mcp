@@ -13,6 +13,7 @@ import { FakeWhatsAppTransport } from '../src/transport/fake.js';
 import type { WhatsAppTransport } from '../src/transport/types.js';
 import { connectClient, TEST_TOKEN } from './helpers.js';
 
+const DATA_KEY = Buffer.alloc(32, 3).toString('base64');
 const PN = '15550001111@s.whatsapp.net';
 const TS = 1_766_000_000;
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -34,9 +35,11 @@ afterEach(async () => {
 function config(overrides: Record<string, string> = {}): Config {
   return loadConfig({
     WHATSAPP_MCP_TOKEN: TEST_TOKEN,
+    WHATSAPP_MCP_DATA_ENCRYPTION_KEY: DATA_KEY,
     WHATSAPP_MCP_PORT: '0',
     WHATSAPP_MCP_DATA_DIR: dataDir,
     WHATSAPP_MCP_TRANSPORT: 'fake',
+    WHATSAPP_MCP_MESSAGE_RETENTION_DAYS: '3650',
     ...overrides,
   });
 }
@@ -285,6 +288,7 @@ describe('whatsapp-mcp serve (CLI process)', () => {
       env: {
         PATH: process.env.PATH,
         WHATSAPP_MCP_TOKEN: TEST_TOKEN,
+        WHATSAPP_MCP_DATA_ENCRYPTION_KEY: DATA_KEY,
         WHATSAPP_MCP_PORT: '0',
         WHATSAPP_MCP_DATA_DIR: dataDir,
         WHATSAPP_MCP_TRANSPORT: 'fake',

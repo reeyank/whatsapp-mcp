@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { HostedConfigError, isSignupAllowed, loadHostedConfig, normalizeAppUrl } from '../server/config.js';
 
+const DATA_KEY = Buffer.alloc(32, 5).toString('base64');
 const base = {
   APP_URL: 'https://wa.example.com',
+  HOSTED_DATA_ENCRYPTION_KEY: DATA_KEY,
   BETTER_AUTH_SECRET: 'x'.repeat(40),
   DATABASE_URL: 'postgres://u:p@db:5432/wa',
 };
@@ -26,6 +28,22 @@ describe('hosted config', () => {
       resetTokenTtlSeconds: 3600,
       verificationTokenTtlSeconds: 3600,
     });
+  });
+
+  it('requires a valid data encryption key and applies retention defaults/overrides', () => {
+    const missing = { ...base } as Record<string, string>;
+    delete missing.HOSTED_DATA_ENCRYPTION_KEY;
+    expect(() => loadHostedConfig(missing)).toThrow(/HOSTED_DATA_ENCRYPTION_KEY is required/);
+    expect(() => loadHostedConfig({ ...missing, NODE_ENV: 'production' })).toThrow(/HOSTED_DATA_ENCRYPTION_KEY is required/);
+    expect(() => loadHostedConfig({ ...base, HOSTED_DATA_ENCRYPTION_KEY: 'not a key!!' })).toThrow(/not valid hex or base64/);
+    expect(loadHostedConfig(base).retention).toEqual({ days: 30, maxAgeMs: 30 * 86_400_000, maxMessages: 10_000, sweepIntervalMs: 3_600_000 });
+    const custom = loadHostedConfig({
+      ...base, HOSTED_DATA_ENCRYPTION_KEY: 'ab'.repeat(32), HOSTED_DATA_ENCRYPTION_KEY_ID: '2026-12',
+      HOSTED_MESSAGE_RETENTION_DAYS: '7', HOSTED_MAX_STORED_MESSAGES: '25', HOSTED_RETENTION_SWEEP_INTERVAL_SECONDS: '60',
+    });
+    expect(custom.dataEncryption).toMatchObject({ keyId: '2026-12' });
+    expect(custom.retention).toEqual({ days: 7, maxAgeMs: 7 * 86_400_000, maxMessages: 25, sweepIntervalMs: 60_000 });
+    expect(() => loadHostedConfig({ ...base, HOSTED_MESSAGE_RETENTION_DAYS: '0' })).toThrow(HostedConfigError);
   });
 
   it('parses SMTP settings and rejects partial configs', () => {

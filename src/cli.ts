@@ -2,6 +2,7 @@
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { ConfigError, loadBridgeConfig, loadConfig } from './config.js';
+import { DataProtectionError } from './security/index.js';
 import { HEALTH_PATH, MCP_PATH } from './http/app.js';
 import { startServer } from './serve.js';
 import { bridgeTransports } from './stdio/bridge.js';
@@ -46,7 +47,13 @@ if (!run) {
   process.exit(command ? 1 : 0);
 } else {
   run().catch((error: unknown) => {
-    log(error instanceof ConfigError ? `config error: ${error.message}` : String(error instanceof Error ? error.stack : error));
+    log(
+      error instanceof ConfigError
+        ? `config error: ${error.message}`
+        : error instanceof DataProtectionError
+          ? `data protection error: ${error.message}`
+          : String(error instanceof Error ? error.stack : error),
+    );
     process.exit(1);
   });
 }

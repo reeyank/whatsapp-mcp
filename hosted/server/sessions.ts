@@ -7,9 +7,10 @@ import {
   FakeWhatsAppTransport,
   openMessageStore,
   TransportError,
+  type BaileysAuthFactory,
   type ConnectionStatus,
   type CreateTransportOptions,
-  type SqliteMessageStore,
+  type MessageStore,
   type WhatsAppTransport,
 } from 'whatsapp-mcp';
 
@@ -27,8 +28,10 @@ export interface TransportFactory {
 export function baileysTransportFactory(): TransportFactory {
   return {
     kind: 'baileys',
-    create: (userDir, options) => new BaileysTransport({ dataDir: userDir, loadMessage: options.loadMessage }),
-    hasCredentials: (userDir) => existsSync(join(userDir, 'auth', 'creds.json')),
+    create: (userDir, options) =>
+      new BaileysTransport({ dataDir: userDir, loadMessage: options.loadMessage, authFactory: options.authFactory }),
+    hasCredentials: (userDir) =>
+      existsSync(join(userDir, 'auth', 'creds.enc')) || existsSync(join(userDir, 'auth', 'creds.json')),
   };
 }
 
@@ -54,7 +57,7 @@ export function fakeTransportFactory(autoPairMs = 3_000): TransportFactory {
 export interface UserSession {
   readonly userId: string;
   readonly dir: string;
-  readonly store: SqliteMessageStore;
+  readonly store: MessageStore;
   readonly transport: WhatsAppTransport;
   readonly openedAt: number;
   lastUsedAt: number;
@@ -69,12 +72,20 @@ export class SessionCapacityError extends Error {
 }
 
 export interface SessionManagerOptions {
-  /** Root for per-user state: `<dataRoot>/users/<userId>/{auth/,whatsapp.db,media/}`. */
+  /** Root for per-user state: `<dataRoot>/users/<userId>/{key.json, auth/, whatsapp.db}`. */
   dataRoot: string;
   factory: TransportFactory;
   maxSessions: number;
   /** Sessions that are not connected and unused for this long may be evicted to make room. */
   idleEvictMs?: number;
+  /** Run per-user encryption/migration preflight before opening a session. */
+  prepareUser?: (userId: string, dir: string) => Promise<void>;
+  /** Open the user's message store; defaults to the unencrypted SQLite store for standalone unit tests. */
+  openStore?: (userId: string, dir: string) => MessageStore;
+  /** Encrypted Baileys auth-state factory for this user, forwarded to `factory.create`. */
+  createAuthFactory?: (userId: string, dir: string) => BaileysAuthFactory;
+  /** Periodic retention sweep interval for open stores (unref'ed timer). */
+  retentionSweepIntervalMs?: number;
   log?: (message: string) => void;
   now?: () => number;
 }
@@ -103,10 +114,33 @@ export class SessionManager {
   private readonly log: (message: string) => void;
   private readonly now: () => number;
   private closed = false;
+  private readonly sweepTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(private readonly options: SessionManagerOptions) {
     this.log = options.log ?? (() => {});
     this.now = options.now ?? Date.now;
+    const interval = options.retentionSweepIntervalMs;
+    if (interval !== undefined && interval > 0) {
+      this.sweepTimer = setInterval(() => this.sweepOpenStores(), interval);
+      this.sweepTimer.unref();
+    }
+  }
+
+  private sweepOpenStores(): void {
+    for (const session of this.sessions.values()) {
+      const store = session.store as MessageStore & {
+        enforceRetention?: (options?: { vacuum?: boolean; now?: number }) => { deletedTotal?: number };
+      };
+      if (typeof store.enforceRetention !== 'function') continue;
+      try {
+        const result = store.enforceRetention({ vacuum: true });
+        if (result.deletedTotal && result.deletedTotal > 0) {
+          this.log(`[${session.userId}] retention: removed ${result.deletedTotal} stored message(s)`);
+        }
+      } catch (error) {
+        this.log(`[${session.userId}] retention sweep failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
   }
 
   get transportKind(): string {
@@ -165,10 +199,24 @@ export class SessionManager {
     this.makeRoom();
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await chmod(dir, 0o700);
-    const store = openMessageStore(dir);
+    if (this.options.prepareUser) await this.options.prepareUser(userId, dir);
+    const store = this.options.openStore ? this.options.openStore(userId, dir) : openMessageStore(dir);
+    const retainable = store as MessageStore & { enforceRetention?: (options?: { vacuum?: boolean }) => unknown };
+    if (typeof retainable.enforceRetention === 'function') {
+      try {
+        retainable.enforceRetention({ vacuum: true });
+      } catch (error) {
+        store.close();
+        throw error;
+      }
+    }
     let transport: WhatsAppTransport;
     try {
-      transport = this.options.factory.create(dir, { loadMessage: (ref) => store.getMessage(ref)?.raw ?? null });
+      const authFactory = this.options.createAuthFactory?.(userId, dir);
+      transport = this.options.factory.create(dir, {
+        loadMessage: (ref) => store.getMessage(ref)?.raw ?? null,
+        ...(authFactory ? { authFactory } : {}),
+      });
     } catch (error) {
       store.close();
       throw error;
@@ -294,6 +342,7 @@ export class SessionManager {
   /** Disconnect every session (credentials kept). */
   async closeAll(): Promise<void> {
     this.closed = true;
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
     await Promise.allSettled([...this.opening.values()]);
     await Promise.all([...this.sessions.keys()].map((userId) => this.release(userId)));
   }

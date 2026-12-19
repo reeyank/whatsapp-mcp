@@ -2,13 +2,15 @@
 # See docs/hosted-architecture.md#deployment for the full public HTTPS runbook.
 #
 #   cp hosted/.env.example hosted/.env   # fill in secrets (APP_URL, DOMAIN, BETTER_AUTH_SECRET,
-#                                        # POSTGRES_PASSWORD, SMTP, optional OAuth)
+#                                        # HOSTED_DATA_ENCRYPTION_KEY, POSTGRES_PASSWORD, SMTP, OAuth)
 #   docker compose -f hosted/compose.yaml up -d --build                 # app on 127.0.0.1:3000
 #   docker compose -f hosted/compose.yaml --profile tls up -d --build   # + Caddy on :80/:443 for $DOMAIN
 #
 # Run one app replica only: WhatsApp sessions, rate limits, and the session manager are in-process.
 # HOSTED_TRANSPORT defaults to baileys; fake is only for development, tests, and smoke checks.
-# Back up both volumes (pgdata and userdata) before upgrades; see the deployment docs.
+# Back up both volumes (pgdata and userdata) and keep HOSTED_DATA_ENCRYPTION_KEY separately
+# before upgrades; see the deployment docs. Existing plaintext userdata migrates to encrypted
+# format automatically on app startup (idempotent).
 name: whatsapp-mcp-hosted
 
 services:
@@ -95,7 +97,9 @@ volumes:
   # Better Auth users, sessions, OAuth clients/tokens, signing keys, app settings.
   # Back up with pg_dump; restore with pg_restore while the app is stopped.
   pgdata:
-  # Per-user WhatsApp state: users/<id>/{auth/,whatsapp.db}. Secret; back up encrypted with care.
+  # Per-user WhatsApp state: users/<id>/{key.json,auth/,whatsapp.db}, encrypted at rest
+  # by the app with per-user envelopes. Back up encrypted and keep the master env key
+  # separately; losing the key makes this volume unrecoverable.
   userdata:
   caddy_data:
   caddy_config:
