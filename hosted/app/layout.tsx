@@ -25,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const site = await runtimeSite();
   const title = `${site.appName} — Connect your WhatsApp to any AI`;
   const description =
-    'A hosted MCP server for your WhatsApp. Sign in, link your account by QR, and use it from Claude, Codex, OpenCode, Capy, and any MCP client.';
+    'A hosted MCP server for your WhatsApp. Sign in, link your account by QR, and use it from Claude, Codex, OpenCode, and any MCP client.';
   return {
     metadataBase: new URL(site.appUrl || 'http://127.0.0.1:3000'),
     title: {
