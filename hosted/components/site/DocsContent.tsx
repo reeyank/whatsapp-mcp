@@ -167,7 +167,10 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
             <h3>Create an account</h3>
             <p>
               Go to <Link href="/sign-up">Sign up</Link> and continue with email and password, or with GitHub or Google if the
-              deployment has them enabled. You land on the dashboard right away.
+              deployment has them enabled. You land on the dashboard right away unless the operator requires email verification, in
+              which case click the verification link sent to your inbox first. Forgot your password? Use{' '}
+              <Link href="/forgot-password">Forgot password?</Link> on the sign-in page; a reset signs out every session and connected
+              client.
             </p>
           </li>
           <li>
@@ -677,7 +680,11 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
             <tr>
               <td>Account (email, name, auth provider)</td>
               <td>Sign-in and account identity</td>
-              <td>Held while your account exists. Self-serve account deletion is not available yet.</td>
+              <td>
+                Held while your account exists. Dashboard → Delete account erases the account, sign-in records, sessions, OAuth
+                consents and tokens, and your WhatsApp data. Password-reset and verification links are single-use and expire after 1
+                hour.
+              </td>
             </tr>
             <tr>
               <td>WhatsApp session keys</td>
@@ -707,8 +714,13 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
           </tbody>
         </ScrollTable>
         <p>
-          The server does not send email today and needs no SMTP configuration: there is no verification or password-reset mail flow.
-          Your account exists as soon as you sign up.
+          The only email the service sends is for account security: a password-reset link from <strong>Forgot password</strong>, and
+          a verification link when the operator has enabled email verification. With SMTP configured, reset links are single-use and
+          expire after 1 hour; resetting your password signs out every session and revokes connected MCP clients, so each client must
+          re-authorize. Without SMTP configured, a production deployment returns <code>503 email_unavailable</code> for these requests
+          instead of sending mail (local development logs the link). Sign-up signs you in immediately unless the operator set{' '}
+          <code>HOSTED_REQUIRE_EMAIL_VERIFICATION=true</code>, in which case you must click the emailed verification link before
+          signing in.
         </p>
         <div className={`${ui.callout}`}>
           <InfoIcon />
@@ -1496,8 +1508,10 @@ curl https://$DOMAIN/healthz`}
           </tbody>
         </ScrollTable>
         <p>
-          Migrations run at every boot and are idempotent; <code>node dist/server/migrate.js</code> runs them alone. The stack has no
-          SMTP dependency and sends no email in this version.
+          Migrations run at every boot and are idempotent; <code>node dist/server/migrate.js</code> runs them alone. SMTP is
+          optional: configure <code>HOSTED_SMTP_*</code> for password-reset and verification email. In production without SMTP those
+          requests return <code>503 email_unavailable</code>, and <code>HOSTED_REQUIRE_EMAIL_VERIFICATION=true</code> is a startup
+          error.
         </p>
         <ScrollTable label="Multi-user environment variables">
           <thead>
@@ -1513,7 +1527,8 @@ curl https://$DOMAIN/healthz`}
               </td>
               <td>
                 Public origin, e.g. <code>https://wa.example.com</code>. OAuth issuer, MCP resource (
-                <code>APP_URL/mcp</code>), and provider callbacks derive from it. Must be HTTPS except loopback.
+                <code>APP_URL/mcp</code>), emailed reset/verification links, and provider callbacks derive from it. Must be HTTPS
+                except loopback.
               </td>
             </tr>
             <tr>
@@ -1580,6 +1595,32 @@ curl https://$DOMAIN/healthz`}
             </tr>
             <tr>
               <td>
+                <code>HOSTED_SMTP_HOST</code>, <code>HOSTED_SMTP_PORT</code>, <code>HOSTED_SMTP_SECURE</code>,{' '}
+                <code>HOSTED_SMTP_USER</code>, <code>HOSTED_SMTP_PASS</code>, <code>HOSTED_SMTP_FROM</code>
+              </td>
+              <td>
+                SMTP relay for password reset and verification email. Host requires FROM; user and password must be set together;
+                port 587 uses STARTTLS and 465 uses implicit TLS. Outside production, an unset host logs links instead of sending; in
+                production, email flows return 503 and no link is logged.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <code>HOSTED_REQUIRE_EMAIL_VERIFICATION</code>
+              </td>
+              <td>
+                Require clicking the emailed verification link before email/password sign-in (default false). Setting it true in
+                production requires SMTP.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <code>HOSTED_RESET_PASSWORD_EXPIRES_IN</code>, <code>HOSTED_VERIFICATION_EXPIRES_IN</code>
+              </td>
+              <td>Reset and verification token lifetimes in seconds (60–86400; default 3600).</td>
+            </tr>
+            <tr>
+              <td>
                 <code>GITHUB_CLIENT_ID/SECRET</code>, <code>GOOGLE_CLIENT_ID/SECRET</code>
               </td>
               <td>
@@ -1620,7 +1661,8 @@ curl https://$DOMAIN/healthz`}
         <p>
           Point an A/AAAA record at the host, open ports 80 and 443, and set <code>APP_URL=https://$DOMAIN</code> with{' '}
           <code>DOMAIN=$DOMAIN</code> and <code>HOSTED_TRUST_PROXY=true</code>. Caddy obtains and renews certificates automatically.
-          MCP clients and OAuth redirects require HTTPS in production.
+          MCP clients and OAuth redirects require HTTPS in production, and emailed reset and verification links are always built from
+          <code>APP_URL</code>, so set it to the real public origin before enabling SMTP.
         </p>
         <CodeBlock
           className={s.block}
@@ -1636,13 +1678,13 @@ curl https://$DOMAIN/healthz`}
         <SubHeading id="selfhost-data">Volumes &amp; backups</SubHeading>
         <ul>
           <li>
-            <code>pgdata</code> holds accounts, sessions, OAuth clients and tokens, app settings, and signing keys. Losing it invalidates
-            every issued token; back it up on a schedule with <code>pg_dump</code>.
+            <code>pgdata</code> holds accounts, sessions, OAuth clients and tokens, app settings, reset/verification tokens, and
+            signing keys. Losing it invalidates every issued token; back it up on a schedule with <code>pg_dump</code>.
           </li>
           <li>
             <code>userdata</code> holds every user&apos;s WhatsApp credentials and message index under{' '}
-            <code>users/&lt;id&gt;/</code>. Treat it as secret; losing it means everyone re-scans the QR code. Unlinking a user deletes
-            their directory.
+            <code>users/&lt;id&gt;/</code>. Treat it as secret; losing it means everyone re-scans the QR code. Unlinking or deleting an
+            account removes that user&apos;s directory.
           </li>
           <li>
             <code>caddy_data</code> and <code>caddy_config</code> hold TLS certificates and Caddy state; keep them across restarts to
@@ -1700,8 +1742,12 @@ curl https://$DOMAIN/healthz`}
             already-issued access token can keep working until it expires (15 minutes by default).
           </li>
           <li>
-            <strong>Account management is minimal.</strong> There is no email verification, password-reset flow, or self-serve account
-            deletion yet. No email is sent by the current stack.
+            <strong>Account management is self-serve but minimal.</strong> Reset your password by email from the sign-in page (with
+            SMTP configured), verify your email when the operator enables or requires it, unlink WhatsApp, and delete your account in
+            the dashboard danger zone; deletion unlinks WhatsApp and immediately erases your account, sessions, OAuth records, and
+            stored WhatsApp data. There is no admin or support console and no two-factor authentication. In production without SMTP,
+            password-reset and verification requests return <code>503 email_unavailable</code>; resetting a password signs out every
+            session and connected client.
           </li>
           <li>
             <strong>No admin scope.</strong> <code>whatsapp_start_pairing</code> and <code>whatsapp_logout</code> are available to any
@@ -1777,10 +1823,20 @@ curl https://$DOMAIN/healthz`}
           ticked, enabling <strong>Allow sending</strong> exposes the send tools to that client right away. If you unticked it, revoke
           or re-authenticate the client and leave <code>whatsapp:send</code> ticked. Turning sending off hides them for every client.
         </p>
+        <h3 className={s.h4}>How do I reset my password or verify my email?</h3>
+        <p>
+          On the sign-in page, <Link href="/forgot-password">Forgot password?</Link> sends a single-use reset link to your account email
+          when the deployment has SMTP configured; the link expires after 1 hour, and resetting signs out every session and revokes
+          connected clients, so each has to be authorized again. Email verification is optional for the operator: with{' '}
+          <code>HOSTED_REQUIRE_EMAIL_VERIFICATION=true</code>, click the emailed verification link before email/password sign-in. In
+          production without SMTP, reset and verification requests return <code>503 email_unavailable</code> instead of sending mail.
+        </p>
         <h3 className={s.h4}>How do I remove everything?</h3>
         <p>
           Dashboard → Unlink removes your WhatsApp session, message index, credentials, and stored media from the server, and turns
-          sending off. Also remove the device on your phone under Linked devices. Self-serve account deletion is not available yet.
+          sending off. Dashboard → Delete account goes further: it unlinks WhatsApp and erases your account, sign-in records,
+          sessions, connected-client consents and tokens, and all stored WhatsApp data. Deletion cannot be undone. Also remove the
+          device on your phone under Linked devices.
         </p>
         <h3 className={s.h4}>My assistant says it&apos;s not connected.</h3>
         <p>
