@@ -7,7 +7,7 @@ import { useSiteConfig } from './SiteConfigProvider';
 import { DitheredSky } from './DitheredSky';
 import { ThemeToggle } from './ThemeToggle';
 import { buildClaudeConnectorUrl, CLAUDE_CONNECTOR_NAME } from '../../lib/claude-connector';
-import { BrandMark, CheckIcon, CopyIcon, InfoIcon, MenuIcon, Ticks } from './Icons';
+import { BrandMark, CheckIcon, CopyIcon, InfoIcon, Ticks } from './Icons';
 import s from './Landing.module.css';
 
 function LinkIcon({ className }: { className?: string }) {
@@ -196,28 +196,7 @@ export function Landing() {
   const discoveryBase = appUrl || mcpUrl.replace(/\/mcp$/, '');
   const claudeConnectorUrl = buildClaudeConnectorUrl(mcpUrl, { appUrl: config.appUrl });
   const [tab, setTab] = useState<TabKey>('cx');
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const tablistRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false);
-        menuButtonRef.current?.focus();
-      }
-    };
-    const onResize = () => {
-      if (window.innerWidth > 860) setMenuOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onResize);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onResize);
-    };
-  }, [menuOpen]);
 
   useEffect(() => {
     const list = tablistRef.current;
@@ -242,7 +221,6 @@ export function Landing() {
     document.getElementById(`t-${next.key}`)?.focus();
   }
 
-  const closeMenu = () => setMenuOpen(false);
   const year = new Date().getFullYear();
 
   return (
@@ -251,86 +229,6 @@ export function Landing() {
         Skip to content
       </a>
       <div id="live-region" className="sr-only" aria-live="polite" />
-
-      <header className={s.header}>
-        <div className={`container ${s.headerInner}`}>
-          <Link className={s.brand} href="/" aria-label={`${appName} home`}>
-            <BrandMark className={s.brandMark} />
-            <span className={s.brandName}>{appName}</span>
-          </Link>
-          <nav className={s.headerNav} aria-label="Primary">
-            <Link href="/docs">Docs</Link>
-            <a href={repoUrl} target="_blank" rel="noreferrer noopener">
-              GitHub
-            </a>
-          </nav>
-          <div className={s.headerActions}>
-            <ThemeToggle className={s.themeBtn} />
-            <Link className={`${s.headerLink} ${s.hideMobile}`} href="/sign-in">
-              Sign in
-            </Link>
-            <Link className={s.headerCta} href="/sign-up">
-              Get started
-            </Link>
-            <button
-              ref={menuButtonRef}
-              className={s.menuBtn}
-              type="button"
-              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-              aria-expanded={menuOpen}
-              aria-controls="mobile-menu"
-              onClick={() => setMenuOpen((open) => !open)}
-            >
-              <MenuIcon />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {menuOpen ? (
-        <div id="mobile-menu" className={s.mobileMenu}>
-          <ul>
-            <li>
-              <Link href="/docs" onClick={closeMenu}>
-                Docs
-              </Link>
-            </li>
-            <li>
-              <a href="#how" onClick={closeMenu}>
-                How it works
-              </a>
-            </li>
-            <li>
-              <a href="#clients" onClick={closeMenu}>
-                Clients &amp; tools
-              </a>
-            </li>
-            <li>
-              <a href="#security" onClick={closeMenu}>
-                Security
-              </a>
-            </li>
-            <li>
-              <a href="#faq" onClick={closeMenu}>
-                FAQ
-              </a>
-            </li>
-            <li>
-              <a href={repoUrl} target="_blank" rel="noreferrer noopener" onClick={closeMenu}>
-                GitHub
-              </a>
-            </li>
-          </ul>
-          <div className={s.mobileButtons}>
-            <Link className={`${s.btn} ${s.btnGhostLight}`} href="/sign-in" onClick={closeMenu}>
-              Sign in
-            </Link>
-            <Link className={`${s.btn} ${s.btnWhite}`} href="/sign-up" onClick={closeMenu}>
-              Get started
-            </Link>
-          </div>
-        </div>
-      ) : null}
 
       <main id="main" tabIndex={-1}>
         <section className={s.hero} aria-labelledby="hero-title">
@@ -463,10 +361,17 @@ export function Landing() {
               </div>
             </div>
 
-            <p className={s.heroCta}>
-              New here? <Link href="/sign-up">Get started</Link> in about two minutes, or{' '}
-              <Link href="/docs#quickstart">read the quickstart</Link>.
-            </p>
+            <div className={s.heroActions}>
+              <Link className={s.heroPrimary} href="/sign-up">
+                Get started
+              </Link>
+              <Link className={s.heroSecondary} href="/docs#quickstart">
+                Read the quickstart
+              </Link>
+              <Link className={s.heroSecondary} href="/sign-in">
+                Sign in
+              </Link>
+            </div>
           </div>
         </section>
 
@@ -734,10 +639,13 @@ export function Landing() {
         <div className="container">
           <div className={s.footGrid}>
             <div>
-              <Link className={s.brand} href="/">
-                <BrandMark className={s.brandMark} />
-                <span>{appName}</span>
-              </Link>
+              <div className={s.footBrandRow}>
+                <Link className={s.brand} href="/" aria-label={`${appName} home`}>
+                  <BrandMark className={s.brandMark} />
+                  <span>{appName}</span>
+                </Link>
+                <ThemeToggle className={s.footTheme} />
+              </div>
               <p>A hosted MCP server that connects your WhatsApp to the AI tools you already use.</p>
             </div>
             <nav aria-labelledby="f-product">
@@ -753,6 +661,9 @@ export function Landing() {
                   <Link href="/dashboard">Dashboard</Link>
                 </li>
                 <li>
+                  <Link href="/sign-in">Sign in</Link>
+                </li>
+                <li>
                   <Link href="/sign-up">Get started</Link>
                 </li>
               </ul>
@@ -760,6 +671,9 @@ export function Landing() {
             <nav aria-labelledby="f-dev">
               <h3 id="f-dev">Developers</h3>
               <ul>
+                <li>
+                  <Link href="/docs">Docs</Link>
+                </li>
                 <li>
                   <Link href="/docs#quickstart">Quickstart</Link>
                 </li>
