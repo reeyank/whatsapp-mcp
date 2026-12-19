@@ -280,6 +280,8 @@
 .wa-dash .quick .code pre { font-size: 12.5px; padding: 12px 14px; }
 .wa-dash .quick .tabs { padding: 3px; }
 .wa-dash .quick .tab { height: 30px; padding: 0 10px; font-size: 13px; }
+.wa-dash .claude-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+.wa-dash .claude-cta .panel-note { margin-top: 0; flex: 1 1 220px; font-size: 12px; color: var(--text-3); }
 
 /* Overview stats */
 .wa-dash .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }

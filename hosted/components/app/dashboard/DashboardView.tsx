@@ -498,7 +498,7 @@ export function DashboardView(props: DashboardViewProps) {
                 onRefreshStatus={onRefreshStatus}
                 onRequestUnlink={openUnlink}
               />
-              <EndpointPanel mcpUrl={mcpUrl} />
+              <EndpointPanel mcpUrl={mcpUrl} appUrl={config?.appUrl || origin} />
               <StatsPanel wa={wa} clientsCount={clients.length} scopes={me.mcp.scopes} email={me.user.email} createdAt={me.user.createdAt} />
               <PermissionsPanel wa={wa} busy={busy} onSetSending={onSetSending} />
               <ClientsPanel clients={clients} busy={busy} onRequestRevoke={openRevoke} />
