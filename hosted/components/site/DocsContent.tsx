@@ -1508,10 +1508,11 @@ curl https://$DOMAIN/healthz`}
           </tbody>
         </ScrollTable>
         <p>
-          Migrations run at every boot and are idempotent; <code>node dist/server/migrate.js</code> runs them alone. SMTP is
-          optional: configure <code>HOSTED_SMTP_*</code> for password-reset and verification email. In production without SMTP those
-          requests return <code>503 email_unavailable</code>, and <code>HOSTED_REQUIRE_EMAIL_VERIFICATION=true</code> is a startup
-          error.
+          Migrations run at every boot and are idempotent; <code>node dist/server/migrate.js</code> runs them alone. Email
+          delivery is optional: configure Nightmail (recommended) with <code>HOSTED_EMAIL_PROVIDER=nightmail</code>, a workspace API
+          key in <code>NIGHTMAIL_API_KEY</code>, and <code>HOSTED_EMAIL_FROM</code>, or use SMTP via <code>HOSTED_SMTP_*</code>, for
+          password-reset and verification email. In production without an email provider those requests return{' '}
+          <code>503 email_unavailable</code>, and <code>HOSTED_REQUIRE_EMAIL_VERIFICATION=true</code> is a startup error.
         </p>
         <ScrollTable label="Multi-user environment variables">
           <thead>
@@ -1595,13 +1596,37 @@ curl https://$DOMAIN/healthz`}
             </tr>
             <tr>
               <td>
+                <code>HOSTED_EMAIL_PROVIDER</code>, <code>HOSTED_EMAIL_FROM</code>
+              </td>
+              <td>
+                <code>nightmail</code> (recommended), <code>smtp</code>, or <code>log</code> (development only; fails closed in
+                production). When unset, <code>NIGHTMAIL_API_KEY</code> selects Nightmail, SMTP settings select SMTP, and otherwise
+                links are logged locally. <code>HOSTED_EMAIL_FROM</code> is the sender, e.g.{' '}
+                <code>WhatsApp MCP &lt;noreply@reeyan.md&gt;</code>; required for Nightmail and accepted for SMTP when{' '}
+                <code>HOSTED_SMTP_FROM</code> is unset.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <code>NIGHTMAIL_API_KEY</code>, <code>NIGHTMAIL_API_URL</code>
+              </td>
+              <td>
+                Nightmail HTTP API provider for password reset and verification. Create a lasting workspace API key in the Nightmail
+                dashboard with send permission limited to the verified sending domain (for example <code>reeyan.md</code>); keep it
+                in <code>hosted/.env</code> and never commit it. <code>NIGHTMAIL_API_URL</code> defaults to{' '}
+                <code>https://nightmail.dev</code>. Sends are JSON <code>POST /v1/emails/send</code> with{' '}
+                <code>kind: &quot;transactional&quot;</code> and a 10 s timeout.
+              </td>
+            </tr>
+            <tr>
+              <td>
                 <code>HOSTED_SMTP_HOST</code>, <code>HOSTED_SMTP_PORT</code>, <code>HOSTED_SMTP_SECURE</code>,{' '}
                 <code>HOSTED_SMTP_USER</code>, <code>HOSTED_SMTP_PASS</code>, <code>HOSTED_SMTP_FROM</code>
               </td>
               <td>
-                SMTP relay for password reset and verification email. Host requires FROM; user and password must be set together;
-                port 587 uses STARTTLS and 465 uses implicit TLS. Outside production, an unset host logs links instead of sending; in
-                production, email flows return 503 and no link is logged.
+                SMTP relay alternative for password reset and verification email. Host requires FROM; user and password must be set
+                together; port 587 uses STARTTLS and 465 uses implicit TLS. Outside production, an unset provider logs links instead
+                of sending; in production, email flows return 503 and no link is logged.
               </td>
             </tr>
             <tr>
@@ -1610,7 +1635,7 @@ curl https://$DOMAIN/healthz`}
               </td>
               <td>
                 Require clicking the emailed verification link before email/password sign-in (default false). Setting it true in
-                production requires SMTP.
+                production requires Nightmail or SMTP.
               </td>
             </tr>
             <tr>
@@ -1662,7 +1687,7 @@ curl https://$DOMAIN/healthz`}
           Point an A/AAAA record at the host, open ports 80 and 443, and set <code>APP_URL=https://$DOMAIN</code> with{' '}
           <code>DOMAIN=$DOMAIN</code> and <code>HOSTED_TRUST_PROXY=true</code>. Caddy obtains and renews certificates automatically.
           MCP clients and OAuth redirects require HTTPS in production, and emailed reset and verification links are always built from
-          <code>APP_URL</code>, so set it to the real public origin before enabling SMTP.
+          <code>APP_URL</code>, so set it to the real public origin before enabling email delivery.
         </p>
         <CodeBlock
           className={s.block}

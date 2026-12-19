@@ -115,3 +115,143 @@ describe('hosted config', () => {
     expect(isSignupAllowed(list, 'x@evilteam.example')).toBe(false);
   });
 });
+
+describe('hosted config — Nightmail email provider', () => {
+  it('parses Nightmail settings, normalizes the API URL, and infers the provider from NIGHTMAIL_API_KEY', () => {
+    const explicit = loadHostedConfig({
+      ...base,
+      HOSTED_EMAIL_PROVIDER: 'nightmail',
+      NIGHTMAIL_API_KEY: 'test-nightmail-key-not-real',
+      HOSTED_EMAIL_FROM: 'WhatsApp MCP <noreply@reeyan.md>',
+    });
+    expect(explicit.email).toMatchObject({
+      provider: 'nightmail',
+      smtp: null,
+      logLinks: true,
+      nightmail: {
+        apiKey: 'test-nightmail-key-not-real',
+        apiUrl: 'https://nightmail.dev',
+        from: 'WhatsApp MCP <noreply@reeyan.md>',
+        timeoutMs: 10000,
+      },
+    });
+
+    const custom = loadHostedConfig({
+      ...base,
+      HOSTED_EMAIL_PROVIDER: 'nightmail',
+      NIGHTMAIL_API_KEY: 'k',
+      HOSTED_EMAIL_FROM: 'noreply@reeyan.md',
+      NIGHTMAIL_API_URL: 'https://api.nightmail.test/',
+    });
+    expect(custom.email.nightmail?.apiUrl).toBe('https://api.nightmail.test');
+
+    const inferred = loadHostedConfig({
+      ...base,
+      NIGHTMAIL_API_KEY: 'k',
+      HOSTED_EMAIL_FROM: 'noreply@reeyan.md',
+    });
+    expect(inferred.email.provider).toBe('nightmail');
+    expect(inferred.email.nightmail?.apiUrl).toBe('https://nightmail.dev');
+
+    const inferredSmtp = loadHostedConfig({
+      ...base,
+      HOSTED_SMTP_HOST: 'smtp.example.com',
+      HOSTED_SMTP_FROM: 'no-reply@example.com',
+    });
+    expect(inferredSmtp.email.provider).toBe('smtp');
+    expect(inferredSmtp.email.nightmail).toBeNull();
+  });
+
+  it('rejects incomplete, unsafe, and conflicting Nightmail configuration clearly', () => {
+    expect(() =>
+      loadHostedConfig({ ...base, HOSTED_EMAIL_PROVIDER: 'nightmail', HOSTED_EMAIL_FROM: 'noreply@reeyan.md' }),
+    ).toThrow(/NIGHTMAIL_API_KEY/);
+    expect(() => loadHostedConfig({ ...base, HOSTED_EMAIL_PROVIDER: 'nightmail', NIGHTMAIL_API_KEY: 'k' })).toThrow(
+      /HOSTED_EMAIL_FROM/,
+    );
+    expect(() =>
+      loadHostedConfig({
+        ...base,
+        HOSTED_EMAIL_PROVIDER: 'nightmail',
+        NIGHTMAIL_API_KEY: 'k',
+        HOSTED_EMAIL_FROM: 'not-an-address',
+      }),
+    ).toThrow(/email address/);
+    expect(() =>
+      loadHostedConfig({
+        ...base,
+        HOSTED_EMAIL_PROVIDER: 'nightmail',
+        NIGHTMAIL_API_KEY: 'k',
+        HOSTED_EMAIL_FROM: 'noreply@reeyan.md',
+        NIGHTMAIL_API_URL: 'http://nightmail.dev',
+      }),
+    ).toThrow(/https/);
+    expect(() =>
+      loadHostedConfig({
+        ...base,
+        HOSTED_EMAIL_PROVIDER: 'nightmail',
+        NIGHTMAIL_API_KEY: 'k',
+        HOSTED_EMAIL_FROM: 'noreply@reeyan.md',
+        NIGHTMAIL_API_URL: 'https://nightmail.dev/v1',
+      }),
+    ).toThrow(/origin without a path/);
+    expect(() =>
+      loadHostedConfig({
+        ...base,
+        HOSTED_EMAIL_PROVIDER: 'nightmail',
+        NIGHTMAIL_API_KEY: 'k',
+        HOSTED_EMAIL_FROM: 'noreply@reeyan.md',
+        HOSTED_SMTP_HOST: 'smtp.example.com',
+        HOSTED_SMTP_FROM: 'no-reply@example.com',
+      }),
+    ).toThrow(/conflicts with SMTP/);
+    expect(() =>
+      loadHostedConfig({
+        ...base,
+        NIGHTMAIL_API_KEY: 'k',
+        HOSTED_EMAIL_FROM: 'noreply@reeyan.md',
+        HOSTED_SMTP_HOST: 'smtp.example.com',
+        HOSTED_SMTP_FROM: 'no-reply@example.com',
+      }),
+    ).toThrow(/Both Nightmail and SMTP/);
+    expect(() =>
+      loadHostedConfig({
+        ...base,
+        HOSTED_EMAIL_PROVIDER: 'smtp',
+        NIGHTMAIL_API_KEY: 'k',
+        HOSTED_SMTP_HOST: 'smtp.example.com',
+        HOSTED_SMTP_FROM: 'no-reply@example.com',
+      }),
+    ).toThrow(/conflicts with Nightmail/);
+    expect(() => loadHostedConfig({ ...base, HOSTED_EMAIL_PROVIDER: 'log', NIGHTMAIL_API_KEY: 'k' })).toThrow(
+      /conflicts with Nightmail/,
+    );
+    expect(() => loadHostedConfig({ ...base, HOSTED_EMAIL_FROM: 'noreply@reeyan.md' })).toThrow(
+      /without an email transport/,
+    );
+    expect(() => loadHostedConfig({ ...base, HOSTED_EMAIL_PROVIDER: 'smtp' })).toThrow(/HOSTED_SMTP_HOST/);
+  });
+
+  it('accepts HOSTED_EMAIL_FROM for SMTP and allows Nightmail for required verification in production', () => {
+    const shared = loadHostedConfig({
+      ...base,
+      HOSTED_SMTP_HOST: 'smtp.example.com',
+      HOSTED_EMAIL_FROM: 'WhatsApp MCP <no-reply@example.com>',
+    });
+    expect(shared.email.provider).toBe('smtp');
+    expect(shared.email.smtp?.from).toBe('WhatsApp MCP <no-reply@example.com>');
+
+    const prodNightmail = loadHostedConfig({
+      ...base,
+      NODE_ENV: 'production',
+      HOSTED_REQUIRE_EMAIL_VERIFICATION: 'true',
+      HOSTED_EMAIL_PROVIDER: 'nightmail',
+      NIGHTMAIL_API_KEY: 'k',
+      HOSTED_EMAIL_FROM: 'noreply@reeyan.md',
+    });
+    expect(prodNightmail.requireEmailVerification).toBe(true);
+    expect(prodNightmail.email.provider).toBe('nightmail');
+    expect(prodNightmail.email.logLinks).toBe(false);
+    expect(prodNightmail.email.nightmail?.from).toBe('noreply@reeyan.md');
+  });
+});

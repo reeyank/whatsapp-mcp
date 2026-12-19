@@ -8,6 +8,8 @@ export const MCP_SCOPES = [SCOPE_READ, SCOPE_SEND] as const;
 export const OAUTH_SCOPES = ['openid', 'profile', 'email', 'offline_access', ...MCP_SCOPES] as const;
 
 export const HOSTED_VERSION = '0.1.0';
+export const NIGHTMAIL_DEFAULT_API_URL = 'https://nightmail.dev';
+export const NIGHTMAIL_TIMEOUT_MS = 10_000;
 
 export const AUTH_BASE_PATH = '/api/auth';
 export const MCP_PATH = '/mcp';
@@ -68,6 +70,10 @@ const HostedEnv = z.object({
   HOSTED_PAIRING_RATE_PER_HOUR: int(10, 1, 10_000),
   HOSTED_ACCESS_TOKEN_TTL_SECONDS: int(900, 60, 86_400),
   HOSTED_REQUIRE_EMAIL_VERIFICATION: bool(false),
+  HOSTED_EMAIL_PROVIDER: z.preprocess(emptyToUndefined, z.enum(['nightmail', 'smtp', 'log']).optional()),
+  HOSTED_EMAIL_FROM: optionalText(),
+  NIGHTMAIL_API_KEY: optionalText(),
+  NIGHTMAIL_API_URL: optionalText(),
   HOSTED_SMTP_HOST: optionalText(),
   HOSTED_SMTP_PORT: optionalInt(1, 65_535),
   HOSTED_SMTP_SECURE: optionalBool,
@@ -96,9 +102,22 @@ export interface SmtpConfig {
   from: string;
 }
 
+export type EmailProvider = 'nightmail' | 'smtp' | 'log';
+
+export interface NightmailConfig {
+  apiKey: string;
+  /** API origin without a trailing slash; defaults to https://nightmail.dev. */
+  apiUrl: string;
+  from: string;
+  timeoutMs?: number;
+}
+
 export interface EmailConfig {
+  provider: EmailProvider;
   /** Null when no SMTP relay is configured. */
   smtp: SmtpConfig | null;
+  /** Null when no Nightmail provider is configured. */
+  nightmail: NightmailConfig | null;
   /** Non-production only: log email bodies (including links) instead of sending. */
   logLinks: boolean;
   resetTokenTtlSeconds: number;
@@ -184,10 +203,10 @@ export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedCo
   }
   const e = parsed.data;
   const appUrl = normalizeAppUrl(e.APP_URL);
-  const smtp = parseSmtpConfig(e);
-  if (e.NODE_ENV === 'production' && e.HOSTED_REQUIRE_EMAIL_VERIFICATION && !smtp) {
+  const emailTransport = parseEmailTransport(e);
+  if (e.NODE_ENV === 'production' && e.HOSTED_REQUIRE_EMAIL_VERIFICATION && emailTransport.provider === 'log') {
     throw new HostedConfigError(
-      'HOSTED_REQUIRE_EMAIL_VERIFICATION=true requires SMTP in production (set HOSTED_SMTP_HOST, HOSTED_SMTP_FROM and credentials)',
+      'HOSTED_REQUIRE_EMAIL_VERIFICATION=true requires SMTP in production or Nightmail (set HOSTED_EMAIL_PROVIDER=nightmail with NIGHTMAIL_API_KEY and HOSTED_EMAIL_FROM, or configure HOSTED_SMTP_HOST, HOSTED_SMTP_FROM and credentials)',
     );
   }
   return {
@@ -212,7 +231,9 @@ export function loadHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedCo
     accessTokenTtlSeconds: e.HOSTED_ACCESS_TOKEN_TTL_SECONDS,
     requireEmailVerification: e.HOSTED_REQUIRE_EMAIL_VERIFICATION,
     email: {
-      smtp,
+      provider: emailTransport.provider,
+      smtp: emailTransport.smtp,
+      nightmail: emailTransport.nightmail,
       logLinks: e.NODE_ENV !== 'production',
       resetTokenTtlSeconds: e.HOSTED_RESET_PASSWORD_EXPIRES_IN,
       verificationTokenTtlSeconds: e.HOSTED_VERIFICATION_EXPIRES_IN,
@@ -239,9 +260,103 @@ export function isSignupAllowed(config: Pick<HostedConfig, 'signupEnabled' | 'si
   return config.signupAllowlist.some((entry) => entry === normalized || (entry.startsWith('@') && entry === domain));
 }
 
+function parseEmailTransport(e: z.infer<typeof HostedEnv>): {
+  provider: EmailProvider;
+  smtp: SmtpConfig | null;
+  nightmail: NightmailConfig | null;
+} {
+  const hasSmtp = Boolean(e.HOSTED_SMTP_HOST || e.HOSTED_SMTP_FROM || e.HOSTED_SMTP_USER || e.HOSTED_SMTP_PASS);
+  const hasNightmail = Boolean(e.NIGHTMAIL_API_KEY || e.NIGHTMAIL_API_URL);
+  let provider = e.HOSTED_EMAIL_PROVIDER;
+  if (!provider) {
+    if (hasNightmail && hasSmtp) {
+      throw new HostedConfigError('Both Nightmail and SMTP settings are present; set HOSTED_EMAIL_PROVIDER to nightmail or smtp');
+    }
+    if (hasNightmail) provider = 'nightmail';
+    else if (hasSmtp) provider = 'smtp';
+    else if (e.HOSTED_EMAIL_FROM) {
+      throw new HostedConfigError(
+        'HOSTED_EMAIL_FROM is set without an email transport; set HOSTED_EMAIL_PROVIDER=nightmail with NIGHTMAIL_API_KEY, or HOSTED_SMTP_HOST for SMTP',
+      );
+    } else provider = 'log';
+  }
+  if (provider === 'nightmail') {
+    if (hasSmtp) {
+      throw new HostedConfigError(
+        'HOSTED_EMAIL_PROVIDER=nightmail conflicts with SMTP settings; unset HOSTED_SMTP_* or set HOSTED_EMAIL_PROVIDER=smtp',
+      );
+    }
+    if (!e.NIGHTMAIL_API_KEY) {
+      throw new HostedConfigError(
+        'NIGHTMAIL_API_KEY is required when HOSTED_EMAIL_PROVIDER=nightmail (create a send-scoped key in the Nightmail dashboard)',
+      );
+    }
+    if (!e.HOSTED_EMAIL_FROM) {
+      throw new HostedConfigError(
+        'HOSTED_EMAIL_FROM is required when HOSTED_EMAIL_PROVIDER=nightmail (e.g. "WhatsApp MCP <noreply@example.com>")',
+      );
+    }
+    validateFrom(e.HOSTED_EMAIL_FROM, 'HOSTED_EMAIL_FROM');
+    return {
+      provider,
+      smtp: null,
+      nightmail: {
+        apiKey: e.NIGHTMAIL_API_KEY,
+        apiUrl: normalizeNightmailApiUrl(e.NIGHTMAIL_API_URL ?? NIGHTMAIL_DEFAULT_API_URL),
+        from: e.HOSTED_EMAIL_FROM,
+        timeoutMs: NIGHTMAIL_TIMEOUT_MS,
+      },
+    };
+  }
+  if (provider === 'smtp') {
+    if (hasNightmail) {
+      throw new HostedConfigError(
+        'HOSTED_EMAIL_PROVIDER=smtp conflicts with Nightmail settings; unset NIGHTMAIL_API_KEY/NIGHTMAIL_API_URL or set HOSTED_EMAIL_PROVIDER=nightmail',
+      );
+    }
+    const smtp = parseSmtpConfig(e);
+    if (!smtp) throw new HostedConfigError('HOSTED_SMTP_HOST is required when HOSTED_EMAIL_PROVIDER=smtp');
+    return { provider, smtp, nightmail: null };
+  }
+  if (hasNightmail) {
+    throw new HostedConfigError(
+      'HOSTED_EMAIL_PROVIDER=log conflicts with Nightmail settings; unset NIGHTMAIL_* or set HOSTED_EMAIL_PROVIDER=nightmail',
+    );
+  }
+  if (hasSmtp) {
+    throw new HostedConfigError(
+      'HOSTED_EMAIL_PROVIDER=log conflicts with SMTP settings; unset HOSTED_SMTP_* or set HOSTED_EMAIL_PROVIDER=smtp',
+    );
+  }
+  return { provider: 'log', smtp: null, nightmail: null };
+}
+
+function validateFrom(from: string, name: string): void {
+  if (!from.includes('@')) throw new HostedConfigError(`${name} must be an email address (optionally with a display name)`);
+}
+
+function normalizeNightmailApiUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new HostedConfigError('NIGHTMAIL_API_URL is not a valid URL (default https://nightmail.dev)');
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new HostedConfigError('NIGHTMAIL_API_URL must not contain credentials, a query, or a fragment');
+  }
+  if (url.pathname !== '/' && url.pathname !== '') {
+    throw new HostedConfigError('NIGHTMAIL_API_URL must be an origin without a path (default https://nightmail.dev)');
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOOPBACK.has(url.hostname))) {
+    throw new HostedConfigError('NIGHTMAIL_API_URL must use https (http is allowed only for localhost development)');
+  }
+  return url.origin;
+}
+
 function parseSmtpConfig(e: z.infer<typeof HostedEnv>): SmtpConfig | null {
   const host = e.HOSTED_SMTP_HOST;
-  const from = e.HOSTED_SMTP_FROM;
+  const from = e.HOSTED_SMTP_FROM ?? e.HOSTED_EMAIL_FROM;
   const user = e.HOSTED_SMTP_USER;
   const pass = e.HOSTED_SMTP_PASS;
   if (!host) {
@@ -250,7 +365,7 @@ function parseSmtpConfig(e: z.infer<typeof HostedEnv>): SmtpConfig | null {
     }
     return null;
   }
-  if (!from) throw new HostedConfigError('HOSTED_SMTP_FROM is required when HOSTED_SMTP_HOST is set');
+  if (!from) throw new HostedConfigError('HOSTED_SMTP_FROM (or HOSTED_EMAIL_FROM) is required when HOSTED_SMTP_HOST is set');
   if (!from.includes('@')) throw new HostedConfigError('HOSTED_SMTP_FROM must be an email address (optionally with a display name)');
   if (Boolean(user) !== Boolean(pass)) {
     throw new HostedConfigError('Set both HOSTED_SMTP_USER and HOSTED_SMTP_PASS, or neither');

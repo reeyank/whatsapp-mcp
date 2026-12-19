@@ -74,14 +74,16 @@ curl http://127.0.0.1:8787/healthz
 
 ## Hosted multi-tenant version
 
-`hosted/` is a separate workspace package that turns this server into a sign-up product: Better Auth accounts, OAuth 2.1 for MCP clients (CIMD + DCR fallback), one isolated WhatsApp session per user, password reset and optional email verification over SMTP, account deletion, a dashboard API, and Next.js landing, docs, auth, consent, and dashboard pages. It reuses this package as a library and does not change the standalone server. See [docs/hosted-architecture.md](docs/hosted-architecture.md) for the API, configuration, and the full public HTTPS runbook.
+`hosted/` is a separate workspace package that turns this server into a sign-up product: Better Auth accounts, OAuth 2.1 for MCP clients (CIMD + DCR fallback), one isolated WhatsApp session per user, password reset and optional email verification over Nightmail's HTTP API or SMTP, account deletion, a dashboard API, and Next.js landing, docs, auth, consent, and dashboard pages. It reuses this package as a library and does not change the standalone server. See [docs/hosted-architecture.md](docs/hosted-architecture.md) for the API, configuration, and the full public HTTPS runbook.
 
 Quick production deploy (one host, one app replica, Postgres, Caddy TLS):
 
 ```bash
 cp hosted/.env.example hosted/.env && chmod 600 hosted/.env
 # set APP_URL=https://<domain>, DOMAIN=<domain>, BETTER_AUTH_SECRET, POSTGRES_PASSWORD,
-# HOSTED_SMTP_* (required for reset/verification in production), optional GITHUB_*/GOOGLE_* OAuth
+# Nightmail (recommended): HOSTED_EMAIL_PROVIDER=nightmail, NIGHTMAIL_API_KEY (send-scoped key for the
+# verified reeyan.md domain from the Nightmail dashboard), HOSTED_EMAIL_FROM; or SMTP via HOSTED_SMTP_*;
+# required for reset/verification in production. Optional GITHUB_*/GOOGLE_* OAuth.
 # keep HOSTED_TRANSPORT=baileys for real WhatsApp; fake is only for dev/tests/smoke
 docker compose -f hosted/compose.yaml --profile tls up -d --build
 curl -fsS https://<domain>/healthz
