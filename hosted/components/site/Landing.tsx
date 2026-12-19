@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import { useSiteConfig } from './SiteConfigProvider';
 import { CodeBlock } from './CodeBlock';
 import { ThemeToggle } from './ThemeToggle';
+import { buildClaudeConnectorUrl, CLAUDE_CONNECTOR_NAME } from '../../lib/claude-connector';
 import {
   BrandMark,
   CheckCircleIcon,
@@ -164,6 +165,7 @@ export function Landing() {
   const config = useSiteConfig();
   const { appName, mcpUrl, repoUrl, repoLabel } = config;
   const discoveryBase = config.appUrl || mcpUrl.replace(/\/mcp$/, '');
+  const claudeConnectorUrl = buildClaudeConnectorUrl(mcpUrl, { appUrl: config.appUrl });
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [isRead, setIsRead] = useState(false);
@@ -346,7 +348,23 @@ export function Landing() {
                 <Link className={`${chrome.btn} ${chrome.btnSecondary} ${chrome.btnLg}`} href="/docs#quickstart">
                   Read the quickstart
                 </Link>
+                {claudeConnectorUrl ? (
+                  <a
+                    className={`${chrome.btn} ${chrome.btnSecondary} ${chrome.btnLg}`}
+                    href={claudeConnectorUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Add ${CLAUDE_CONNECTOR_NAME} to Claude (opens in a new tab)`}
+                  >
+                    Add to Claude
+                  </a>
+                ) : null}
               </div>
+              {claudeConnectorUrl ? (
+                <p className={s.ctaNote}>
+                  Add to Claude opens Claude with the connector name and URL prefilled. You still confirm and authorize access.
+                </p>
+              ) : null}
               <ul className={s.trust} aria-label="Highlights">
                 <li>
                   <Ticks /> OAuth sign-in, no tokens to paste
@@ -885,6 +903,23 @@ export function Landing() {
                 tabIndex={0}
                 hidden={tab !== 'cl'}
               >
+                {claudeConnectorUrl ? (
+                  <div className={s.claudeCta}>
+                    <a
+                      className={`${chrome.btn} ${chrome.btnPrimary}`}
+                      href={claudeConnectorUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Add ${CLAUDE_CONNECTOR_NAME} to Claude (opens in a new tab)`}
+                    >
+                      Add to Claude
+                    </a>
+                    <p className={s.stepsNote}>
+                      Opens Claude with <b>{CLAUDE_CONNECTOR_NAME}</b> and the URL prefilled. Confirm <b>Add</b>/<b>Connect</b>, then
+                      sign in and authorize access.
+                    </p>
+                  </div>
+                ) : null}
                 <ol className={`${s.uiSteps} ${s.codePanel}`}>
                   <li>
                     <span>1</span>
@@ -895,7 +930,7 @@ export function Landing() {
                   <li>
                     <span>2</span>
                     <span>
-                      Name <b>WhatsApp</b>, URL <b>{mcpUrl}</b>
+                      Name <b>{CLAUDE_CONNECTOR_NAME}</b>, URL <b>{mcpUrl}</b>
                     </span>
                   </li>
                   <li>

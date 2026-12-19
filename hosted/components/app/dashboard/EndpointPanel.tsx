@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { copyText } from '../clipboard';
 import { CheckIcon, CopyIcon, Ticks } from '../icons';
+import { buildClaudeConnectorUrl, CLAUDE_CONNECTOR_NAME } from '../../../lib/claude-connector';
 
 interface EndpointPanelProps {
   mcpUrl: string;
+  appUrl?: string;
 }
 
 interface SnippetTab {
@@ -28,7 +30,7 @@ function buildTabs(mcpUrl: string): SnippetTab[] {
       id: 'claude',
       label: 'Claude',
       heading: 'claude.ai · Desktop · mobile',
-      snippet: `Settings → Connectors → Add custom connector\nURL: ${mcpUrl} → Connect\nSign in and approve access in the browser.`,
+      snippet: `Settings → Connectors → Add custom connector\nName: ${CLAUDE_CONNECTOR_NAME}\nURL: ${mcpUrl} → Connect\nSign in and approve access in the browser.`,
     },
     {
       id: 'codex',
@@ -51,8 +53,9 @@ function buildTabs(mcpUrl: string): SnippetTab[] {
   ];
 }
 
-export function EndpointPanel({ mcpUrl }: EndpointPanelProps) {
+export function EndpointPanel({ mcpUrl, appUrl }: EndpointPanelProps) {
   const tabs = buildTabs(mcpUrl);
+  const claudeConnectorUrl = buildClaudeConnectorUrl(mcpUrl, { appUrl });
   const [active, setActive] = useState(tabs[0]!.id);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -162,6 +165,23 @@ export function EndpointPanel({ mcpUrl }: EndpointPanelProps) {
           </div>
           {tabs.map((tab) => (
             <div key={tab.id} role="tabpanel" id={`qp-${tab.id}`} aria-labelledby={`q-${tab.id}`} hidden={active !== tab.id}>
+              {tab.id === 'claude' && claudeConnectorUrl ? (
+                <div className="claude-cta">
+                  <a
+                    className="btn btn-primary btn-sm"
+                    href={claudeConnectorUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Add ${CLAUDE_CONNECTOR_NAME} to Claude (opens in a new tab)`}
+                  >
+                    Add to Claude
+                  </a>
+                  <p className="panel-note">
+                    Opens Claude with {CLAUDE_CONNECTOR_NAME} and the URL prefilled. Confirm Add/Connect and authorize access. Claude
+                    cloud connectors need a public HTTPS URL.
+                  </p>
+                </div>
+              ) : null}
               <div className="code">
                 <div className="code-head">
                   <span>{tab.heading}</span>

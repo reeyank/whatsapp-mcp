@@ -2,6 +2,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CodeBlock } from './CodeBlock';
 import { CheckCircleIcon, InfoIcon, WarningIcon } from './Icons';
+import { buildClaudeConnectorUrl, CLAUDE_CONNECTOR_NAME } from '../../lib/claude-connector';
+import chrome from './SiteChrome.module.css';
 import ui from './SiteUi.module.css';
 import s from './Docs.module.css';
 
@@ -81,6 +83,7 @@ const sendTag = <span className={`${ui.tag} ${ui.tagSend}`}>whatsapp:send</span>
 
 export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: DocsContentProps) {
   const discoveryBase = appUrl || mcpUrl.replace(/\/mcp$/, '');
+  const claudeConnectorUrl = buildClaudeConnectorUrl(mcpUrl, { appUrl });
 
   return (
     <>
@@ -337,14 +340,35 @@ export function DocsContent({ appName, appUrl, mcpUrl, repoUrl, repoLabel }: Doc
           On claude.ai, Claude Desktop, and the mobile apps, add it as a custom connector. Connectors live in your Claude account, so
           adding it once makes it available on every device.
         </p>
+        {claudeConnectorUrl ? (
+          <div className={s.claudeCta}>
+            <a
+              className={`${chrome.btn} ${chrome.btnPrimary} ${s.docsBtn}`}
+              href={claudeConnectorUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Add ${CLAUDE_CONNECTOR_NAME} to Claude (opens in a new tab)`}
+            >
+              Add to Claude
+            </a>
+            <p>
+              Opens Claude with <strong>{CLAUDE_CONNECTOR_NAME}</strong> and <code>{mcpUrl}</code> prefilled in the Add custom
+              connector dialog. You still confirm <strong>Add</strong>/<strong>Connect</strong> and authorize access. Claude cloud
+              connectors require a public HTTPS URL.
+            </p>
+          </div>
+        ) : null}
+        <p>
+          <strong>Or add it manually:</strong>
+        </p>
         <ol>
           <li>
             Open <strong>Settings → Connectors</strong> and choose <strong>Add custom connector</strong>. On Team and Enterprise plans
             an owner adds it under Organization settings first.
           </li>
           <li>
-            Name it <strong>WhatsApp</strong> and paste <code>{mcpUrl}</code> as the URL. Leave the OAuth client fields empty; Claude
-            registers itself.
+            Name it <strong>{CLAUDE_CONNECTOR_NAME}</strong> and paste <code>{mcpUrl}</code> as the URL. Leave the OAuth client fields
+            empty; Claude registers itself.
           </li>
           <li>
             Choose <strong>Connect</strong>, sign in, and approve the scopes.

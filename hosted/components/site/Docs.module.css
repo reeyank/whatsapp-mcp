@@ -399,6 +399,32 @@
   margin-top: 10px;
 }
 
+.claudeCta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.claudeCta > p {
+  flex: 1 1 260px;
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--text-2);
+}
+.prose a.docsBtn {
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+.prose a.docsBtn:hover {
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+
 .grid2 {
   display: grid;
   grid-template-columns: 1fr 1fr;

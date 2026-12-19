@@ -175,6 +175,12 @@
   gap: 12px;
   margin-top: 32px;
 }
+.ctaNote {
+  margin-top: 12px;
+  font-size: 13.5px;
+  color: var(--text-3);
+  max-width: 560px;
+}
 .trust {
   display: flex;
   flex-wrap: wrap;
@@ -951,6 +957,12 @@
 }
 .tabPanel[hidden] {
   display: none;
+}
+.claudeCta {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin-bottom: 12px;
 }
 .codePanel {
   border: 1px solid var(--line);
